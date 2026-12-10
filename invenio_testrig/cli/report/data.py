@@ -7,6 +7,7 @@
 # details.
 """Test artifact data loading."""
 
+import json
 from pathlib import Path
 
 from invenio_testrig.cli.utils import test_artifact_paths
@@ -107,109 +108,123 @@ def load_test_artifacts(
     return sorted(package_data.values(), key=sort_key)
 
 
+def _load_repository_level_artifact(
+    config: Config, artefacts_path: Path, subdir: str, progress: Progress
+) -> ReportPackageData:
+    """Load the status of a repository-level run (tests, e2e, audit) from ``artifacts/<subdir>``.
+
+    Both variants are ``pending`` while the directory does not exist, ``skipped``
+    when it exists without the variant's status file.
+    """
+    run_dir = artefacts_path / subdir
+    repo_info = config.user.seed_repository.as_tested_package_info()
+
+    data = ReportPackageData(
+        info=repo_info,
+        artefact_dir=f"artifacts/{subdir}",
+        patched=ExecutionStatus(status="pending", package=repo_info),
+        original=ExecutionStatus(status="pending", package=repo_info),
+    )
+
+    if not run_dir.exists():
+        progress.warning(f"Artifacts directory does not exist: {run_dir}")
+        return data
+
+    # The directory is present, thus the run is not pending
+    data.patched.status = "skipped"
+    data.original.status = "skipped"
+
+    # Now overwrite with actual status if status files are present
+    for status_file in run_dir.glob("*_status.json"):
+        loaded_status = load_execution_status(status_file)
+        match status_file.stem:
+            case "patched_status":
+                data.patched = loaded_status
+            case "original_status":
+                data.original = loaded_status
+            case _:
+                progress.warning(
+                    f"Found unexpected status file '{status_file.name}' in {subdir} artifacts, skipping"
+                )
+
+    return data
+
+
 def load_repository_e2e_artifact(
     config: Config, artefacts_path: Path, progress: Progress
 ) -> ReportPackageData | None:
-    """Load repository e2e test artifacts from the artifacts directory.
-
-    Scans the artifacts/e2e directory for e2e test execution status files.
-
-    :param config: Configuration containing repository information
-    :param artefacts_path: Path to the directory containing test artifacts
-    :param progress: Progress reporter for status updates
+    """Load repository e2e test artifacts from ``artifacts/e2e``.
 
     :return: :class:`~invenio_testrig.types.ReportPackageData` with repository
         e2e test execution status, or None if no e2e tests configured
     """
     if not config.user.seed_repository.e2e:
         return None
-
-    e2e_dir = artefacts_path / "e2e"
-
-    repo_info = config.user.seed_repository.as_tested_package_info()
-
-    e2e_data = ReportPackageData(
-        info=repo_info,
-        artefact_dir="artifacts/e2e",
-        patched=ExecutionStatus(status="pending", package=repo_info),
-        original=ExecutionStatus(status="pending", package=repo_info),
-    )
-
-    if not e2e_dir.exists():
-        progress.warning(f"E2E artifacts directory does not exist: {e2e_dir}")
-        return e2e_data
-
-    status_files = list(e2e_dir.glob("*_status.json"))
-
-    # The directory is present, thus the e2e test is not pending
-    e2e_data.patched.status = "skipped"
-    e2e_data.original.status = "skipped"
-
-    # Now overwrite with actual status if status files are present
-    for status_file in status_files:
-        loaded_status = load_execution_status(status_file)
-        match status_file.stem:
-            case "patched_status":
-                e2e_data.patched = loaded_status
-            case "original_status":
-                e2e_data.original = loaded_status
-            case _:
-                progress.warning(
-                    f"Found unexpected status file '{status_file.name}' in e2e artifacts, skipping"
-                )
-
-    return e2e_data
+    return _load_repository_level_artifact(config, artefacts_path, "e2e", progress)
 
 
 def load_repository_artifact(
     config: Config, artefacts_path: Path, progress: Progress
 ) -> ReportPackageData | None:
-    """Load repository test artifacts from the artifacts directory.
-
-    Scans the artifacts/repo directory for test execution status files.
-
-    :param config: Configuration containing repository information
-    :param artefacts_path: Path to the directory containing test artifacts
-    :param progress: Progress reporter for status updates
+    """Load repository test artifacts from ``artifacts/repo``.
 
     :return: :class:`~invenio_testrig.types.ReportPackageData` with repository
         test execution status, or None if no repository tests configured
     """
     if not config.user.seed_repository.git:
         return None
+    return _load_repository_level_artifact(config, artefacts_path, "repo", progress)
 
-    repo_dir = artefacts_path / "repo"
 
-    repo_info = config.user.seed_repository.as_tested_package_info()
+def load_repository_audit_artifact(
+    config: Config, artefacts_path: Path, progress: Progress
+) -> ReportPackageData | None:
+    """Load the pip-audit result of the repository from ``artifacts/audit``.
 
-    repo_data = ReportPackageData(
-        info=repo_info,
-        artefact_dir="artifacts/repo",
-        patched=ExecutionStatus(status="pending", package=repo_info),
-        original=ExecutionStatus(status="pending", package=repo_info),
+    :return: :class:`~invenio_testrig.types.ReportPackageData` with the audit
+        status, or None if the audit is disabled or no repository is configured
+    """
+    if not config.user.audit or not config.user.seed_repository.git:
+        return None
+    return _load_repository_level_artifact(config, artefacts_path, "audit", progress)
+
+
+def parse_audit_file(audit_file: Path) -> list[dict]:
+    """Return the vulnerabilities from pip-audit's json output, one entry per vulnerability.
+
+    A missing or unreadable file gives an empty list.
+    """
+    try:
+        result = json.loads(audit_file.read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    # pip-audit may list the same vulnerability more than once, keep the first one
+    vulnerabilities: dict[tuple[str, str | None], dict] = {}
+    for dependency in result.get("dependencies", []):
+        for vuln in dependency.get("vulns", []):
+            vulnerabilities.setdefault(
+                (dependency["name"], vuln.get("id")),
+                {
+                    "package": dependency["name"],
+                    "version": dependency.get("version"),
+                    "id": vuln.get("id"),
+                    "aliases": vuln.get("aliases") or [],
+                    "fix_versions": vuln.get("fix_versions") or [],
+                    "description": vuln.get("description"),
+                },
+            )
+    return list(vulnerabilities.values())
+
+
+def load_audit_vulnerabilities(
+    audit_result: ReportPackageData | None, artefacts_path: Path
+) -> list[dict]:
+    """Return the vulnerabilities found by the audit run that produced ``audit_result``."""
+    if audit_result is None:
+        return []
+    variant = (
+        "patched"
+        if audit_result.patched.status not in ("skipped", "pending")
+        else "original"
     )
-
-    if not repo_dir.exists():
-        progress.warning(f"Repository artifacts directory does not exist: {repo_dir}")
-        return repo_data
-
-    status_files = list(repo_dir.glob("*_status.json"))
-
-    # The directory is present, thus the repository test is not pending
-    repo_data.patched.status = "skipped"
-    repo_data.original.status = "skipped"
-
-    # Now overwrite with actual status if status files are present
-    for status_file in status_files:
-        loaded_status = load_execution_status(status_file)
-        match status_file.stem:
-            case "patched_status":
-                repo_data.patched = loaded_status
-            case "original_status":
-                repo_data.original = loaded_status
-            case _:
-                progress.warning(
-                    f"Found unexpected status file '{status_file.name}' in repository artifacts, skipping"
-                )
-
-    return repo_data
+    return parse_audit_file(artefacts_path / "audit" / f"{variant}_audit.json")

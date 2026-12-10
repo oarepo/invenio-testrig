@@ -237,6 +237,9 @@ class UserConfig(ExtensibleMixin):
     slow_test_splitting: bool = True
     """Split slow-test packages across multiple parallel matrix jobs."""
 
+    audit: bool = True
+    """Audit the packages installed in the seed repository with ``pip-audit``."""
+
 
 UserConfigSchema = class_schema(UserConfig)
 

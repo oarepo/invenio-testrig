@@ -138,6 +138,11 @@ RUN_LOOKUP_DELAY = 2.0
     help="Install packages in editable mode (--editable) or as built packages (--installed)",
 )
 @click.option(
+    "--audit/--no-audit",
+    default=True,
+    help="Audit (default) or skip auditing the packages installed in the seed repository with pip-audit",
+)
+@click.option(
     "--non-interactive",
     is_flag=True,
     default=False,
@@ -176,6 +181,7 @@ def github_cmd(
     config_file: str | None,
     slow_test_splitting: bool,
     use_editable_installation: bool,
+    audit: bool,
     non_interactive: bool,
     no_create_repository: bool,
     patches: tuple[str, ...],
@@ -283,6 +289,7 @@ def github_cmd(
         config_file,
         slow_test_splitting,
         use_editable_installation,
+        audit,
         progress,
     )
 
@@ -835,6 +842,7 @@ def _dispatch_workflow(
     config_file: str | None,
     slow_test_splitting: bool,
     use_editable_installation: bool,
+    audit: bool,
     progress: Progress,
 ) -> tuple[str | None, int | None]:
     """Dispatch the workflow and find the run it created.
@@ -856,6 +864,7 @@ def _dispatch_workflow(
     :param config_file: Path to configuration file or URL
     :param slow_test_splitting: Enable splitting of slow tests into multiple parts
     :param use_editable_installation: Install packages in editable mode (-e flag)
+    :param audit: Audit the installed repository packages with pip-audit
     :param progress: Progress reporter for status updates
 
     :return: (run URL, run id). The id is only set when the run was identified by its name
@@ -937,6 +946,11 @@ def _dispatch_workflow(
                 f"use-editable-installation={str(use_editable_installation).lower()}",
             ]
         )
+
+        # Only sent when disabled, so that dispatching still works against
+        # repositories with an older workflow file that lacks this input.
+        if not audit:
+            workflow_cmd.extend(["-f", "skip-audit=true"])
 
         # Add config-file if provided (convert local files to data URLs)
         if config_file:

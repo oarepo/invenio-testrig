@@ -107,6 +107,11 @@ on:
         required: false
         type: boolean
         default: true
+      skip-audit:
+        description: "Skip auditing the packages installed in the repository with pip-audit"
+        required: false
+        type: boolean
+        default: false
 
 env:
   PYTHONUNBUFFERED: 1
@@ -152,6 +157,9 @@ env:
 
   # Use editable installation flag
   USE_EDITABLE_INSTALLATION: ${{ inputs.use-editable-installation != false }}
+
+  # Skip the pip-audit of the installed repository
+  SKIP_AUDIT: ${{ inputs.skip-audit || false }}
 
 permissions:
   contents: write # Required for pushing reports to the repository
@@ -207,6 +215,7 @@ jobs:
           echo "TEST_SCOPE=$TEST_SCOPE"
           echo "TEST_MODE=$TEST_MODE"
           echo "USE_EDITABLE_INSTALLATION=$USE_EDITABLE_INSTALLATION"
+          echo "SKIP_AUDIT=$SKIP_AUDIT"
           echo "::endgroup::"
 
           echo "::group::⚙️ Setting up testrig (init, collect, filter, select-patches, clone)"
@@ -223,6 +232,9 @@ jobs:
           fi
           if [ "$USE_EDITABLE_INSTALLATION" == "false" ]; then
               setup_args+=("--installed")
+          fi
+          if [ "$SKIP_AUDIT" == "true" ]; then
+              setup_args+=("--no-audit")
           fi
           setup_args+=("--python" "$PYTHON_VERSION")
           setup_args+=("--test-scope" "$TEST_SCOPE")
@@ -554,6 +566,66 @@ jobs:
           path: ${{ env.WORKDIR }}/artifacts
           retention-days: 1
 
+  audit_repository:
+    needs:
+      - prepare
+    runs-on: ubuntu-latest
+    if: ${{ !inputs.skip-tests && !inputs.skip-audit }}
+    steps:
+      - name: Checkout the testrig repository to .pipeline
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TESTRIG_REPOSITORY }}
+          ref: ${{ env.TESTRIG_BRANCH }}
+          path: .pipeline
+
+      - name: Load workdir artifact
+        uses: ./.pipeline/.github/actions/download-artifact-tar
+        with:
+          name: workdir
+          path: ${{ env.WORKDIR }}
+
+      - name: Prepare python and tools
+        uses: ./.pipeline/.github/actions/action-install-tools
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          testrig-directory: ${{ github.workspace }}/.pipeline
+          hook-libraries: ${{ env.HOOK_LIBRARIES }}
+
+      - name: Audit installed packages with pip-audit
+        shell: bash
+        id: run-repo-audit
+        run: |
+          echo "::group::🛡️ Auditing packages installed in the repository (with patches)"
+          invenio-testrig repo audit \
+              $WORKDIR \
+              --apply-patches \
+              || true
+          echo "::endgroup::"
+
+          STATUS_FILE=$WORKDIR/artifacts/audit/patched_status.json
+
+          if [ -f "$STATUS_FILE" ]; then
+              status=$(jq -r '.status' "$STATUS_FILE")
+              echo "audit_status=$status" >> $GITHUB_OUTPUT
+
+              if [ "$status" == "failed" ]; then
+                  echo "::error::pip-audit found vulnerable packages, see $WORKDIR/artifacts/audit/patched_log.log"
+                  exit 1
+              fi
+          else
+              echo "::warning::Status file not found at $STATUS_FILE"
+              exit 1
+          fi
+
+      - name: Store audit results as artifact
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-audit
+          path: ${{ env.WORKDIR }}/artifacts
+          retention-days: 1
+
   report:
     needs:
       - prepare
@@ -561,6 +633,7 @@ jobs:
       - test_slow
       - test_repository
       - test_e2e
+      - audit_repository
     if: always() && !inputs.skip-report
     runs-on: ubuntu-latest
     steps:
