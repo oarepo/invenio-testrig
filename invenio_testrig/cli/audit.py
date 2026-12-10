@@ -90,12 +90,13 @@ def cmd_repo_audit(
         python_api.run_in_venv(audited_repository_path, ["uv", "pip", "install", "pip"])
         try:
             # The result goes to a json file (shown in the report), pip-audit's own
-            # messages (e.g. packages that could not be audited) go to the log.
+            # messages go to the log; -v lists every audited package there.
             python_api.run_in_venv(
                 audited_repository_path,
                 [
                     "uvx",
                     "pip-audit",
+                    "--verbose",
                     "--desc",
                     "--format",
                     "json",
@@ -112,6 +113,7 @@ def cmd_repo_audit(
                 ),
             )
         finally:
+            _log_audit_summary(audit_file, paths.log_file, progress)
             _log_vulnerabilities(audit_file, paths.log_file, progress)
 
         _check_audited_environment(
@@ -162,6 +164,31 @@ def _audited_package_names(audit_file: Path) -> set[str]:
     except (OSError, json.JSONDecodeError):
         return set()
     return {canonicalize_name(d["name"]) for d in result.get("dependencies", [])}
+
+
+def _log_audit_summary(audit_file: Path, log_file: Path, progress: Progress) -> None:
+    """Print how many packages were checked and which ones pip-audit could not check.
+
+    Skipped packages (typically local or patched packages that are not on PyPI) are
+    listed explicitly, as their vulnerabilities are unknown.
+    """
+    try:
+        dependencies = json.loads(audit_file.read_text()).get("dependencies", [])
+    except (OSError, json.JSONDecodeError):
+        return
+    skipped = [d for d in dependencies if "skip_reason" in d]
+    vulnerable = [d for d in dependencies if d.get("vulns")]
+    lines = [
+        f"pip-audit checked {len(dependencies) - len(skipped)} of {len(dependencies)} "
+        f"installed packages, {len(vulnerable)} with known vulnerabilities."
+    ]
+    if skipped:
+        lines.append(f"Not checked ({len(skipped)}):")
+        lines.extend(f"  {d['name']}: {d['skip_reason']}" for d in skipped)
+    message = "\n".join(lines)
+    progress.info(message)
+    with open(log_file, "a") as f:
+        f.write("\n" + message + "\n")
 
 
 def _log_vulnerabilities(audit_file: Path, log_file: Path, progress: Progress) -> None:
