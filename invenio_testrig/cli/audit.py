@@ -12,9 +12,13 @@ Installs the seed repository (optionally with the patched packages) and runs
 package has a known vulnerability.
 """
 
+import json
+import re
+import subprocess
 from pathlib import Path
 
 import click
+from packaging.utils import canonicalize_name
 
 from invenio_testrig.cli.base import (
     with_config,
@@ -68,7 +72,9 @@ def cmd_repo_audit(
     repo_info = config.user.seed_repository.as_tested_package_info()
 
     python_api = PythonAPI(config.user.env)
-    venv_python = (audited_repository_path / ".venv" / "bin" / "python").resolve()
+    # Must not be resolved: .venv/bin/python is a symlink to the base interpreter,
+    # which does not see the venv's packages.
+    venv_python = (audited_repository_path / ".venv" / "bin" / "python").absolute()
 
     with test_run_context(
         paths=paths,
@@ -79,8 +85,8 @@ def cmd_repo_audit(
         label="repository audit",
         progress=progress,
     ):
-        # pip-audit inspects the environment through its pip, which uv venvs don't have
         save_freeze(config, audited_repository_path, paths.freeze_file)
+        # pip-audit inspects the environment through its pip, which uv venvs don't have
         python_api.run_in_venv(audited_repository_path, ["uv", "pip", "install", "pip"])
         try:
             # The result goes to a json file (shown in the report), pip-audit's own
@@ -108,7 +114,54 @@ def cmd_repo_audit(
         finally:
             _log_vulnerabilities(audit_file, paths.log_file, progress)
 
+        _check_audited_environment(
+            paths.freeze_file, audit_file, paths.log_file, progress
+        )
+
     progress.success("Repository audit found no known vulnerabilities")
+
+
+def _check_audited_environment(
+    freeze_file: Path, audit_file: Path, log_file: Path, progress: Progress
+) -> None:
+    """Fail when pip-audit did not see the packages installed in the venv.
+
+    Guards against a silent pass when pip-audit inspects another interpreter
+    than the repository's venv.
+
+    :raises subprocess.CalledProcessError: If installed packages are missing from the audit.
+    """
+    missing = sorted(_frozen_package_names(freeze_file) - _audited_package_names(audit_file))
+    if not missing:
+        return
+    message = (
+        f"pip-audit did not audit {len(missing)} package(s) installed in the repository, "
+        f"it probably inspected another environment: {', '.join(missing)}"
+    )
+    progress.error(message)
+    with open(log_file, "a") as f:
+        f.write("\n" + message + "\n")
+    raise subprocess.CalledProcessError(returncode=1, cmd=["uvx", "pip-audit"])
+
+
+def _frozen_package_names(freeze_file: Path) -> set[str]:
+    """Return the names in ``uv pip freeze`` output (``-e`` lines have no name and are skipped)."""
+    names = set()
+    for line in freeze_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "-")):
+            continue
+        names.add(canonicalize_name(re.split(r"\s*(?:==|@)", line, maxsplit=1)[0]))
+    return names
+
+
+def _audited_package_names(audit_file: Path) -> set[str]:
+    """Return the names of all packages pip-audit saw, including the skipped ones."""
+    try:
+        result = json.loads(audit_file.read_text())
+    except (OSError, json.JSONDecodeError):
+        return set()
+    return {canonicalize_name(d["name"]) for d in result.get("dependencies", [])}
 
 
 def _log_vulnerabilities(audit_file: Path, log_file: Path, progress: Progress) -> None:

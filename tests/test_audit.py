@@ -127,3 +127,39 @@ def test_report_template_shows_audit(tmp_path):
     assert "1 vulnerability" in html
     assert "jinja2==3.1.2" in html
     assert "artifacts/audit/patched_audit.json" in html
+
+
+def test_frozen_package_names(tmp_path):
+    from invenio_testrig.cli.audit import _frozen_package_names
+
+    freeze = tmp_path / "freeze.txt"
+    freeze.write_text(
+        "-e file:///work/repo\n"
+        "Jinja2==3.1.2\n"
+        "my_lib @ file:///work/my-lib\n"
+        "# comment\n"
+        "\n"
+    )
+    assert _frozen_package_names(freeze) == {"jinja2", "my-lib"}
+
+
+def test_check_audited_environment_fails_when_packages_missing(tmp_path):
+    import subprocess
+
+    import pytest
+
+    from invenio_testrig.cli.audit import _check_audited_environment
+
+    freeze = tmp_path / "freeze.txt"
+    log_file = tmp_path / "log.log"
+    audit_file = _write_audit(tmp_path / "audit.json")
+
+    # everything installed was audited (my-local-lib was seen, just skipped)
+    freeze.write_text("jinja2==3.1.2\nflask==3.1.0\nmy-local-lib==1.0\n")
+    _check_audited_environment(freeze, audit_file, log_file, SilentProgress())
+
+    # pip-audit looked at another interpreter and did not see invenio-app-rdm
+    freeze.write_text("jinja2==3.1.2\ninvenio-app-rdm==13.0.0\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        _check_audited_environment(freeze, audit_file, log_file, SilentProgress())
+    assert "invenio-app-rdm" in log_file.read_text()
