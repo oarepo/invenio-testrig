@@ -163,3 +163,16 @@ def test_check_audited_environment_fails_when_packages_missing(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         _check_audited_environment(freeze, audit_file, log_file, SilentProgress())
     assert "invenio-app-rdm" in log_file.read_text()
+
+
+def test_log_audit_summary_lists_skipped_packages(tmp_path):
+    from invenio_testrig.cli.audit import _log_audit_summary
+
+    log_file = tmp_path / "log.log"
+    _log_audit_summary(
+        _write_audit(tmp_path / "audit.json"), log_file, SilentProgress()
+    )
+
+    log = log_file.read_text()
+    assert "pip-audit checked 2 of 3 installed packages, 1 with known vulnerabilities." in log
+    assert "my-local-lib: Dependency not found on PyPI" in log
