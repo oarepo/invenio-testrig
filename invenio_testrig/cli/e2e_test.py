@@ -28,13 +28,18 @@ from invenio_testrig.cli.base import (
     with_progress,
     with_verbose,
 )
-from invenio_testrig.cli.utils import test_artifact_paths, test_run_context
-from invenio_testrig.config import Config, TestedPackageInfo
+from invenio_testrig.cli.utils import test_run_context
+from invenio_testrig.config import Config
 from invenio_testrig.progress import Progress
 from invenio_testrig.python_api import PythonAPI
-from invenio_testrig.report import ExecutionStatus, save_execution_status
 
-from .repo_test import cmd_repo
+from .repo_test import (
+    cmd_repo,
+    install_repository_with_patches,
+    repository_artifact_paths,
+    save_freeze,
+    save_skipped_status,
+)
 
 # region CLI Command
 
@@ -63,25 +68,14 @@ def cmd_repo_test(
     progress.info(f"Smoketest UI: {smoketest_ui}")
     progress.info(f"Ignore UV lock: {ignore_uv_lock}")
 
-    # Setup log and status files using "e2e" as the package name
-    log_dir = config.workdir_path("artifacts") / "e2e"
-    log_dir.mkdir(parents=True, exist_ok=True)
-
+    paths = repository_artifact_paths(config, "e2e", apply_patches)
+    log_dir = paths.status_file.parent
     variant = "patched" if apply_patches else "original"
-    paths = test_artifact_paths(log_dir, variant)
     server_log_file = log_dir / f"{variant}_server_log.log"
 
-    repo_info = config.user.seed_repository.as_tested_package_info()
-
     if not config.user.seed_repository.e2e:
-        progress.warning("No e2e configured for the seed repository.")
-        save_execution_status(
-            paths.status_file,
-            ExecutionStatus(
-                status="skipped",
-                package=repo_info,
-                dependencies=[],
-            ),
+        save_skipped_status(
+            config, paths, progress, "No e2e configured for the seed repository."
         )
         return
 
@@ -91,20 +85,10 @@ def cmd_repo_test(
     test_e2e_path = parent_directory / "invenio-e2e"
     shutil.copytree(clone_path / "invenio-e2e", test_e2e_path)
 
-    # Track which packages have patches applied
-    patched_dependencies = []
-
-    install_repository(
-        config, clone_path, test_repository_path, ignore_uv_lock=ignore_uv_lock
+    patched_dependencies = install_repository_with_patches(
+        config, test_repository_path, ignore_uv_lock, apply_patches, progress
     )
-    if apply_patches:
-        patched_dependencies = apply_package_patches(
-            config,
-            clone_path / "packages",
-            clone_path / "patched",
-            test_repository_path,
-            progress,
-        )
+    repo_info = config.user.seed_repository.as_tested_package_info()
 
     # pnpm workspace
 
@@ -295,12 +279,7 @@ def cmd_repo_test(
                 else None,
             )
 
-            python_api.run_in_venv(
-                test_repository_path,
-                ["uv", "pip", "freeze"],
-                capture_to_file=paths.freeze_file,
-                tee_output=False,  # don't print the freeze output to the console
-            )
+            save_freeze(config, test_repository_path, paths.freeze_file)
 
         progress.success("Repository tests completed successfully")
 
@@ -333,80 +312,6 @@ def cmd_repo_test(
             if playwright_report_dst.exists():
                 shutil.rmtree(playwright_report_dst)
             shutil.copytree(playwright_report_src, playwright_report_dst)
-
-
-def install_repository(
-    config, clone_path, tested_repo_path: Path, ignore_uv_lock
-) -> None:
-    """Install the seed repository into the given path.
-
-    :param path: Path to install the repository into.
-    :param config: Configuration object.
-    :param ignore_uv_lock: Whether to ignore the UV lock file.
-    """
-    shutil.copytree(clone_path / "repo", tested_repo_path)
-    python_api = PythonAPI(config.user.env)
-    python_api.install_project(tested_repo_path, ignore_uv_lock=ignore_uv_lock)
-
-
-def apply_package_patches(
-    config: Config,
-    packages_path: Path,
-    patched_path: Path,
-    tested_repo_path: Path,
-    progress: Progress,
-) -> list[TestedPackageInfo]:
-    """Apply package patches to the given repository.
-
-    :param config: Configuration object.
-    :param packages_path: Path to the packages directory.
-    :param patched_path: Path to the patched packages directory.
-    :param tested_repo_path: Path to the repository.
-    :param progress: Progress object for reporting progress.
-
-    :return: List of patched package information
-    """
-    python_api = PythonAPI(config.user.env)
-    python_api.install_patched_dependencies(
-        project_path=tested_repo_path,
-        packages_root=packages_path,
-        patched_packages_root=patched_path,
-        install_patched_dependencies=True,
-        progress=progress,
-    )
-
-    # Collect information about patched packages
-    patched_packages = []
-    for package_name, package_config in config.runtime.tested_packages.items():
-        if package_config.patches:
-            patched_packages.append(package_config)
-
-    return patched_packages
-
-
-def run_repository_tests(
-    config: Config, tested_repo_path: Path, log_file: Path
-) -> None:
-    """Run tests for the given repository.
-
-    :param config: Configuration object.
-    :param tested_repo_path: Path to the repository.
-    :param log_file: Path to the log file for capturing output.
-
-    :raises subprocess.CalledProcessError: If the tests fail
-    :raises subprocess.TimeoutExpired: If the tests exceed the timeout
-    """
-    test_command = config.user.seed_repository.test
-    assert test_command is not None
-
-    python_api = PythonAPI(config.user.env)
-    python_api.run_in_venv(
-        project_path=tested_repo_path,
-        command=test_command,
-        capture_to_file=log_file,
-        tee_output=True,
-        timeout=config.user.test_timeout * 60 if config.user.test_timeout else None,
-    )
 
 
 CREATE_S3_BUCKET_SCRIPT = """

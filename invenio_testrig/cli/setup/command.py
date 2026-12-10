@@ -101,6 +101,12 @@ from invenio_testrig.progress import Progress
     help="Disable splitting of slow tests into multiple parts",
 )
 @click.option(
+    "--no-audit",
+    "no_audit",
+    is_flag=True,
+    help="Do not audit the packages installed in the seed repository with pip-audit",
+)
+@click.option(
     "--editable/--installed",
     "use_editable_installation",
     default=True,
@@ -124,6 +130,7 @@ def setup_cmd(
     patches: tuple[str, ...],
     ignore_uv_lock: bool,
     no_slow_test_splitting: bool,
+    no_audit: bool,
     use_editable_installation: bool,
     progress: Progress,
 ):
@@ -166,6 +173,7 @@ def setup_cmd(
         f"  enable_slow_test_splitting (computed): {not no_slow_test_splitting}"
     )
     progress.text(f"  use_editable_installation: {use_editable_installation}")
+    progress.text(f"  no_audit: {no_audit}")
     progress.text("::endgroup::")
 
     # Step 1: Initialize
@@ -186,6 +194,7 @@ def setup_cmd(
     config.user.verbose = verbose
     config.user.debug = debug
     config.user.slow_test_splitting = not no_slow_test_splitting
+    config.user.audit = not no_audit
     config.runtime.use_editable_installation = use_editable_installation
 
     # Override seed_repository configurations if provided

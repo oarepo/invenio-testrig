@@ -309,6 +309,9 @@
                                 {% if repository_e2e %}
                                 <th style="width: 20%;">E2E Result</th>
                                 {% endif %}
+                                {% if repository_audit %}
+                                <th style="width: 20%;">Audit Result</th>
+                                {% endif %}
                                 <th style="width: 30%;">Artifacts</th>
                             </tr>
                         </thead>
@@ -368,6 +371,43 @@
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_status.json" target="_blank">status</a></li>
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_server_log.log" target="_blank">server log</a></li>
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_log.log" target="_blank">e2e log</a></li>
+                                    </ul>
+                                    {% endif %}
+                                </td>
+                                {% endif %}
+                                {% if repository_audit %}
+                                <td>
+                                    {% set audit_status = repository_audit.patched.status if repository_audit.patched.status not in ("skipped", "pending") else repository_audit.original.status %}
+                                    {% set audit_variant = "patched" if repository_audit.patched.status not in ("skipped", "pending") else "original" %}
+                                    <div>
+                                        {% if audit_status == "success" %}
+                                            <span class="result-icon">✅</span><strong>No known vulnerabilities</strong>
+                                        {% elif audit_status == "failed" %}
+                                            <span class="result-icon">❌</span><strong>{% if audit_vulnerabilities %}{{ audit_vulnerabilities|length }} vulnerabilit{% if audit_vulnerabilities|length > 1 %}ies{% else %}y{% endif %}{% else %}Fail{% endif %}</strong>
+                                        {% elif audit_status == "skipped" %}
+                                            <span class="result-icon">⏭️</span><strong>Not audited</strong>
+                                        {% elif audit_status == "pending" %}
+                                            <span class="result-icon">🔄</span><strong>Pending</strong>
+                                        {% else %}
+                                            <strong>{{ audit_status }}</strong>
+                                        {% endif %}
+                                    </div>
+                                    {% if audit_vulnerabilities %}
+                                    <ul style="margin-top: 0.4rem; font-size: 0.875rem; padding-left: 1.2rem;">
+                                        {% for vuln in audit_vulnerabilities %}
+                                        <li title="{{ vuln.description or '' }}">
+                                            <span class="package-name">{{ vuln.package }}=={{ vuln.version }}</span>:
+                                            {{ vuln.id }}{% if vuln.aliases %} ({{ vuln.aliases|join(", ") }}){% endif %},
+                                            {% if vuln.fix_versions %}fixed in {{ vuln.fix_versions|join(", ") }}{% else %}no fix available{% endif %}
+                                        </li>
+                                        {% endfor %}
+                                    </ul>
+                                    {% endif %}
+                                    {% if audit_status not in ("skipped", "pending") %}
+                                    <ul class="link-list" style="margin-top: 0.4rem;">
+                                        <li><a href="{{ repository_audit.artefact_dir }}/{{ audit_variant }}_audit.json" target="_blank">audit json</a></li>
+                                        <li><a href="{{ repository_audit.artefact_dir }}/{{ audit_variant }}_status.json" target="_blank">status</a> | <a href="{{ repository_audit.artefact_dir }}/{{ audit_variant }}_freeze.txt" target="_blank">freeze</a></li>
+                                        <li><a href="{{ repository_audit.artefact_dir }}/{{ audit_variant }}_log.log" target="_blank">audit log</a></li>
                                     </ul>
                                     {% endif %}
                                 </td>

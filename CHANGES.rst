@@ -10,6 +10,11 @@ Changes
 
 Unreleased
 
+- New ``repo audit`` command and ``audit_repository`` workflow job: the seed repository is installed
+  with the patches applied and its packages are checked with ``pip-audit``; the job fails on any known
+  vulnerability. The result (with the list of vulnerabilities) is shown in the report and ``data.json``.
+  Opt out with the ``skip-audit`` workflow input, ``github --no-audit`` or ``setup --no-audit``.
+- Workflow template 1.7.0 adds the ``skip-audit`` input.
 - ``github``: new ``--non-interactive`` mode for automation. It identifies the dispatched run by
   its name (the ``--name`` value), prints ``run-id:``/``run-url:`` lines, never opens a browser,
   and fails when the workflow file can't be updated.

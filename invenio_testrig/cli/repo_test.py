@@ -13,7 +13,6 @@ execution status for report generation.
 """
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import click
@@ -24,7 +23,11 @@ from invenio_testrig.cli.base import (
     with_progress,
     with_verbose,
 )
-from invenio_testrig.cli.utils import test_artifact_paths, test_run_context
+from invenio_testrig.cli.utils import (
+    TestArtifactPaths,
+    test_artifact_paths,
+    test_run_context,
+)
 from invenio_testrig.config import Config, TestedPackageInfo
 from invenio_testrig.progress import Progress
 from invenio_testrig.python_api import PythonAPI
@@ -49,44 +52,19 @@ def cmd_repo_test(
     config: Config, progress: Progress, ignore_uv_lock: bool, apply_patches: bool
 ):
     """Run tests for the given repository."""
-    # Setup log and status files using "repo" as the package name
-    log_dir = config.workdir_path("artifacts") / "repo"
-    log_dir.mkdir(parents=True, exist_ok=True)
-
-    variant = "patched" if apply_patches else "original"
-    paths = test_artifact_paths(log_dir, variant)
-
-    repo_info = config.user.seed_repository.as_tested_package_info()
+    paths = repository_artifact_paths(config, "repo", apply_patches)
 
     if not config.user.seed_repository.test:
-        progress.warning("No tests configured for the seed repository.")
-        save_execution_status(
-            paths.status_file,
-            ExecutionStatus(
-                status="skipped",
-                package=repo_info,
-                dependencies=[],
-            ),
+        save_skipped_status(
+            config, paths, progress, "No tests configured for the seed repository."
         )
         return
 
-    clone_path = config.workdir_path("cloned_repos")
     test_repository_path = config.workdir / "tested-repo"
-
-    # Track which packages have patches applied
-    patched_dependencies = []
-
-    install_repository(
-        config, clone_path, test_repository_path, ignore_uv_lock=ignore_uv_lock
+    patched_dependencies = install_repository_with_patches(
+        config, test_repository_path, ignore_uv_lock, apply_patches, progress
     )
-    if apply_patches:
-        patched_dependencies = apply_package_patches(
-            config,
-            clone_path / "packages",
-            clone_path / "patched",
-            test_repository_path,
-            progress,
-        )
+    repo_info = config.user.seed_repository.as_tested_package_info()
 
     with test_run_context(
         paths=paths,
@@ -98,17 +76,77 @@ def cmd_repo_test(
         progress=progress,
     ):
         run_repository_tests(config, test_repository_path, paths.log_file)
-
-        # Save the actual uv pip freeze into the artifacts
-        python_api = PythonAPI(config.user.env)
-        python_api.run_in_venv(
-            test_repository_path,
-            ["uv", "pip", "freeze"],
-            capture_to_file=paths.freeze_file,
-            tee_output=False,  # don't print the freeze output to the console
-        )
+        save_freeze(config, test_repository_path, paths.freeze_file)
 
     progress.success("Repository tests completed successfully")
+
+
+# endregion
+
+
+# region Shared helpers for repository-level runs (test, e2e, audit)
+
+
+def repository_artifact_paths(
+    config: Config, subdir: str, apply_patches: bool
+) -> TestArtifactPaths:
+    """Return (and create the directory for) the artifacts of a repository-level run.
+
+    :param subdir: Directory inside ``workdir/artifacts``, e.g. ``"repo"``.
+    :param apply_patches: Selects the ``patched`` or ``original`` variant.
+    """
+    log_dir = config.workdir_path("artifacts") / subdir
+    log_dir.mkdir(parents=True, exist_ok=True)
+    return test_artifact_paths(log_dir, "patched" if apply_patches else "original")
+
+
+def save_skipped_status(
+    config: Config, paths: TestArtifactPaths, progress: Progress, reason: str
+) -> None:
+    """Record that a repository-level run was skipped."""
+    progress.warning(reason)
+    save_execution_status(
+        paths.status_file,
+        ExecutionStatus(
+            status="skipped",
+            package=config.user.seed_repository.as_tested_package_info(),
+            dependencies=[],
+        ),
+    )
+
+
+def install_repository_with_patches(
+    config: Config,
+    target_path: Path,
+    ignore_uv_lock: bool,
+    apply_patches: bool,
+    progress: Progress,
+) -> list[TestedPackageInfo]:
+    """Copy the cloned seed repository to ``target_path``, install it and apply the patches.
+
+    :return: The patched packages (empty when ``apply_patches`` is False).
+    """
+    clone_path = config.workdir_path("cloned_repos")
+    install_repository(config, clone_path, target_path, ignore_uv_lock=ignore_uv_lock)
+    if not apply_patches:
+        return []
+    return apply_package_patches(
+        config,
+        clone_path / "packages",
+        clone_path / "patched",
+        target_path,
+        progress,
+    )
+
+
+def save_freeze(config: Config, repository_path: Path, freeze_file: Path) -> None:
+    """Save ``uv pip freeze`` of the repository's venv (not printed to the console)."""
+    PythonAPI(config.user.env).run_in_venv(
+        repository_path,
+        ["uv", "pip", "freeze"],
+        capture_to_file=freeze_file,
+        tee_output=False,
+    )
 
 
 def install_repository(
