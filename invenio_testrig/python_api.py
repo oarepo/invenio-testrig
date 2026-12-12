@@ -110,11 +110,13 @@ class PythonAPI:
         extras: list[str] | None = None,
         ignore_uv_lock: bool = False,
         use_editable_installation: bool = True,
+        install_command: list[str] | None = None,
     ) -> None:
         """
         Create a virtual environment in the project directory and install the package.
 
         Strategy:
+        0. If ``install_command`` is given, run it in the project directory and nothing else
         1. If uv.lock exists, run `uv sync --locked` - it is a repository
         2. If pyproject.toml exists with [project] table, run `uv sync` - a new library
         3. Otherwise, run `uv venv` + `uv pip install -e .` - an older library without correct pyproject.toml
@@ -123,6 +125,10 @@ class PythonAPI:
         :param extras: Optional list of extras to install with the package
         :param ignore_uv_lock: If True, remove uv.lock file before installation
         :param use_editable_installation: Whether to use editable installation (default: True)
+        :param install_command: Custom installation command (e.g. ``["./run.sh", "venv"]``).
+            When set, it replaces the built-in uv strategies; ``extras`` and
+            ``use_editable_installation`` are then ignored. The command must create
+            the project's ``.venv``.
 
         :raises subprocess.CalledProcessError: If venv creation or package installation fails
         """
@@ -135,11 +141,39 @@ class PythonAPI:
             )
             lock_path.unlink()
 
+        if install_command:
+            self._install_with_command(project_path, install_command)
+            return
+
         # Try installation strategies in order of preference
         if lock_path.exists() and "invenio-rdm-records" not in str(project_path):
             self._install_with_locked_sync(project_path, use_editable_installation=use_editable_installation)
         elif not self._try_install_with_sync(project_path, extras, use_editable_installation=use_editable_installation):
             self._install_with_venv_pip(project_path, extras, use_editable_installation=use_editable_installation)
+
+    def _install_with_command(
+        self, project_path: Path, install_command: list[str]
+    ) -> None:
+        """Install the project by running a user-supplied command in its directory.
+
+        The command runs with ``VIRTUAL_ENV`` pointing at the project's ``.venv``
+        and with the configured extra environment, so that it builds the venv
+        where testrig expects it.
+
+        :raises RuntimeError: If the command finishes but no venv was created.
+        """
+        log.info("Using custom install command: %s", install_command)
+        call_executable_quietly(
+            list(install_command),
+            cwd=project_path,
+            env=self.prepare_venv_environment(project_path),
+        )
+        venv_path = self._venv_path(project_path)
+        if not (venv_path / "bin" / "python").exists():
+            raise RuntimeError(
+                f"Install command {install_command} did not create a virtual "
+                f"environment at {venv_path}"
+            )
 
     def _install_with_locked_sync(self, project_path: Path, use_editable_installation: bool = True) -> None:
         """Install using uv sync --locked for projects with uv.lock.
@@ -259,6 +293,7 @@ class PythonAPI:
         self,
         project_path: Path,
         ignore_uv_lock: bool = False,
+        install_command: list[str] | None = None,
     ) -> dict[str, str]:
         """
         Get dependencies from uv.lock file or installed packages.
@@ -270,6 +305,7 @@ class PythonAPI:
 
         :param project_path: Path to the directory containing the package
         :param ignore_uv_lock: If True, remove uv.lock and skip using it for dependency resolution
+        :param install_command: Custom installation command, see :meth:`install_project`
 
         :return: Dictionary mapping package names to their version strings. Versions can be standard version numbers or git references.
 
@@ -279,7 +315,11 @@ class PythonAPI:
         lock_path = project_path / "uv.lock"
 
         if ignore_uv_lock or not lock_path.exists():
-            self.install_project(project_path, ignore_uv_lock=ignore_uv_lock)
+            self.install_project(
+                project_path,
+                ignore_uv_lock=ignore_uv_lock,
+                install_command=install_command,
+            )
 
         if lock_path.exists():
             result = _parse_lock_file_dependencies(lock_path)
@@ -804,6 +844,7 @@ class PythonAPI:
         extras: list[str] | None = None,
         freeze: list[str] | None = None,
         use_editable_installation: bool = True,
+        install_command: list[str] | None = None,
     ) -> list[str]:
         """Install a package with patches applied.
 
@@ -815,6 +856,9 @@ class PythonAPI:
         :param extras: Optional list of extras to install with the package
         :param freeze: Optional list of dependencies to freeze after installation (e.g. ["package==1.2.3"])
         :param use_editable_installation: Whether to use editable installation (default: True)
+        :param install_command: Custom installation command that replaces the built-in
+            uv installation, see :meth:`install_project`. Patched dependencies and the
+            freeze list are still applied afterwards.
 
         :return: List of installed, patched dependency names
 
@@ -854,7 +898,9 @@ class PythonAPI:
 
         progress.info(f"Installing package '{package_name}' in {target_dir}")
 
-        if (target_dir / "uv.lock").exists():
+        if install_command:
+            self.install_project(target_dir, install_command=install_command)
+        elif (target_dir / "uv.lock").exists():
             self.install_project(target_dir, extras=extras, use_editable_installation=use_editable_installation)
         else:
             local_dep_paths, patched_from_walk = self._resolve_local_paths(
