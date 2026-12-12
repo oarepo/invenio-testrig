@@ -49,7 +49,8 @@ runs:
             libxml2-dev libxslt1-dev zlib1g-dev \
             libcairo2-dev pkg-config \
             fonts-dejavu imagemagick \
-            libpq-dev libjpeg-dev
+            libpq-dev libjpeg-dev \
+            krb5-user libkrb5-dev libcrypt-dev
         echo "::endgroup::"
 
     # set up 3.14 if python-version is not 3.14.x
