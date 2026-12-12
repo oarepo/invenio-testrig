@@ -292,6 +292,7 @@ def _install_package_for_testing(
         extras=package_config.github_entry.extras,
         freeze=package_config.github_entry.freeze,
         use_editable_installation=use_editable_installation,
+        install_command=package_config.github_entry.install,
         progress=progress,
     )
 

@@ -66,7 +66,9 @@ def collect_dependencies(
         )
         python_api = PythonAPI(config.user.env, uv_executable, python_version)
         dependencies = python_api.get_dependencies(
-            repo_path, ignore_uv_lock=ignore_uv_lock
+            repo_path,
+            ignore_uv_lock=ignore_uv_lock,
+            install_command=config.user.seed_repository.install,
         )
 
     # Add dependencies to the config

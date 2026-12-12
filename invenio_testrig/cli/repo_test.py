@@ -160,7 +160,11 @@ def install_repository(
     """
     shutil.copytree(clone_path / "repo", tested_repo_path)
     python_api = PythonAPI(config.user.env)
-    python_api.install_project(tested_repo_path, ignore_uv_lock=ignore_uv_lock)
+    python_api.install_project(
+        tested_repo_path,
+        ignore_uv_lock=ignore_uv_lock,
+        install_command=config.user.seed_repository.install,
+    )
 
 
 def apply_package_patches(
