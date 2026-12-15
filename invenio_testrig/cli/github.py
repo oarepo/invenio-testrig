@@ -143,6 +143,14 @@ RUN_LOOKUP_DELAY = 2.0
     help="Audit (default) or skip auditing the packages installed in the seed repository with pip-audit",
 )
 @click.option(
+    "--pytest-opts",
+    default="",
+    help=(
+        "Extra pytest options per tested package, space separated 'package:options' items; "
+        "quote options containing spaces, e.g. pkg:-x other-pkg:\"-k slow -v\""
+    ),
+)
+@click.option(
     "--non-interactive",
     is_flag=True,
     default=False,
@@ -182,6 +190,7 @@ def github_cmd(
     slow_test_splitting: bool,
     use_editable_installation: bool,
     audit: bool,
+    pytest_opts: str,
     non_interactive: bool,
     no_create_repository: bool,
     patches: tuple[str, ...],
@@ -290,6 +299,7 @@ def github_cmd(
         slow_test_splitting,
         use_editable_installation,
         audit,
+        pytest_opts,
         progress,
     )
 
@@ -843,6 +853,7 @@ def _dispatch_workflow(
     slow_test_splitting: bool,
     use_editable_installation: bool,
     audit: bool,
+    pytest_opts: str,
     progress: Progress,
 ) -> tuple[str | None, int | None]:
     """Dispatch the workflow and find the run it created.
@@ -865,6 +876,7 @@ def _dispatch_workflow(
     :param slow_test_splitting: Enable splitting of slow tests into multiple parts
     :param use_editable_installation: Install packages in editable mode (-e flag)
     :param audit: Audit the installed repository packages with pip-audit
+    :param pytest_opts: Extra pytest options per package ('package:options' items)
     :param progress: Progress reporter for status updates
 
     :return: (run URL, run id). The id is only set when the run was identified by its name
@@ -951,6 +963,10 @@ def _dispatch_workflow(
         # repositories with an older workflow file that lacks this input.
         if not audit:
             workflow_cmd.extend(["-f", "skip-audit=true"])
+
+        # Only sent when given, for the same reason (input added in template 1.8.0).
+        if pytest_opts:
+            workflow_cmd.extend(["-f", f"pytest-opts={pytest_opts}"])
 
         # Add config-file if provided (convert local files to data URLs)
         if config_file:

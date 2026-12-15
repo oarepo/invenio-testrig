@@ -7,6 +7,7 @@
 # details.
 """Tests for the junit report artifacts."""
 
+import shlex
 from pathlib import Path
 
 from invenio_testrig.cli.merge import _merge_junit_files
@@ -135,3 +136,12 @@ def test_shrink_junit_file_keeps_small_reports(tmp_path):
     assert not shrink_junit_file(junit_file)
     assert junit_file.read_text() == PART_0
     assert not shrink_junit_file(tmp_path / "missing.xml")
+
+
+def test_pytest_opts_per_package():
+    from invenio_testrig.cli.test import parse_pytest_opts
+
+    opts = parse_pytest_opts("""a:-x B:"-k 'not slow' -v" c:'-m "x or y"'""")
+    assert opts == {"a": "-x", "b": "-k 'not slow' -v", "c": '-m "x or y"'}
+    env = junit_env(Path("/j.xml"), {}, opts["b"])["PYTEST_ADDOPTS"]
+    assert shlex.split(env) == ["-k", "not slow", "-v", "--junit-xml=/j.xml"]

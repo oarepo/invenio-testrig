@@ -55,7 +55,7 @@ def test_artifact_paths(log_dir: Path, variant: str) -> TestArtifactPaths:
 
 
 def junit_env(
-    junit_file: Path, base_env: dict[str, str] | None = None
+    junit_file: Path, base_env: dict[str, str] | None = None, extra_opts: str = ""
 ) -> dict[str, str]:
     """Return environment that makes pytest write a JUnit XML report.
 
@@ -70,9 +70,11 @@ def junit_env(
     :param junit_file: Path of the JUnit XML file to write.
     :param base_env: Environment from the configuration, which may already
                      contain ``PYTEST_ADDOPTS``.
+    :param extra_opts: Additional pytest options (shell-quoted string).
     """
     existing = (base_env or {}).get("PYTEST_ADDOPTS", "").strip()
-    addopts = f"{existing} --junit-xml={shlex.quote(str(junit_file))}".strip()
+    junit = f"--junit-xml={shlex.quote(str(junit_file))}"
+    addopts = " ".join(x for x in (existing, extra_opts.strip(), junit) if x)
     return {"PYTEST_ADDOPTS": addopts}
 
 

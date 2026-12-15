@@ -112,6 +112,12 @@ on:
         required: false
         type: boolean
         default: false
+      pytest-opts:
+        description: |
+          Extra pytest options per tested package, space separated "package:options" items.
+          Quote options containing spaces, e.g. invenio-records:-x oarepo-runtime:"-k 'not slow' -x"
+        required: false
+        type: string
 
 env:
   PYTHONUNBUFFERED: 1
@@ -160,6 +166,9 @@ env:
 
   # Skip the pip-audit of the installed repository
   SKIP_AUDIT: ${{ inputs.skip-audit || false }}
+
+  # Extra pytest options per package, read by "invenio-testrig test"
+  PYTEST_OPTS: ${{ inputs.pytest-opts || '' }}
 
 permissions:
   contents: write # Required for pushing reports to the repository
