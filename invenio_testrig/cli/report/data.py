@@ -199,19 +199,22 @@ def parse_audit_file(audit_file: Path) -> list[dict]:
     except (OSError, json.JSONDecodeError):
         return []
     # pip-audit may list the same vulnerability more than once, keep the first one
-    vulnerabilities: dict[tuple[str, str | None], dict] = {}
+    vulnerabilities: dict[tuple, dict] = {}
     for dependency in result.get("dependencies", []):
+        ecosystem = dependency.get("ecosystem", "python")
         for vuln in dependency.get("vulns", []):
             vulnerabilities.setdefault(
-                (dependency["name"], vuln.get("id")),
+                (ecosystem, dependency["name"], dependency.get("version"), vuln.get("id")),
                 {
                     "package": dependency["name"],
                     "version": dependency.get("version"),
-                    "ecosystem": dependency.get("ecosystem", "python"),
-                    "id": vuln.get("id"),
+                    "ecosystem": ecosystem,
+                    "description": None,
+                    "severity": None,
+                    # all fields of the vulnerability, so new ones reach the report
+                    **vuln,
                     "aliases": vuln.get("aliases") or [],
                     "fix_versions": vuln.get("fix_versions") or [],
-                    "description": vuln.get("description"),
                 },
             )
     return list(vulnerabilities.values())
