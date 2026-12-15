@@ -18,6 +18,7 @@ vulnerability.
 import json
 import re
 import subprocess
+import urllib.request
 from pathlib import Path
 
 import click
@@ -128,6 +129,7 @@ def cmd_repo_audit(
                 timeout,
             )
         finally:
+            _add_python_severity(audit_file)
             _log_audit_summary(audit_file, paths.log_file, progress)
             _log_vulnerabilities(audit_file, paths.log_file, progress)
         if pip_audit_error:
@@ -246,9 +248,41 @@ def _pnpm_dependencies(pnpm_result: dict) -> list[dict]:
                     # "<0.0.0" is how the advisories say "no fix"
                     "fix_versions": [patched] if patched and patched != "<0.0.0" else [],
                     "description": advisory.get("title"),
+                    "severity": advisory.get("severity"),
                 }
             )
     return list(dependencies.values())
+
+
+def _add_python_severity(audit_file: Path) -> None:
+    """Add ``severity`` (low/moderate/high/critical or None) to pip-audit's vulnerabilities.
+
+    pip-audit does not output it, so it is taken from the GitHub advisory in OSV,
+    the same scale pnpm audit uses.
+    """
+    try:
+        result = json.loads(audit_file.read_text())
+    except (OSError, json.JSONDecodeError):
+        return
+    for dependency in result.get("dependencies", []):
+        for vuln in dependency.get("vulns", []):
+            if "severity" not in vuln:
+                vuln["severity"] = _osv_severity([vuln["id"], *vuln.get("aliases", [])])
+    audit_file.write_text(json.dumps(result, indent=2))
+
+
+def _osv_severity(ids: list[str]) -> str | None:
+    """Return the GitHub severity of the first GHSA in ``ids``, None when unknown."""
+    ghsa = next((i for i in ids if i.startswith("GHSA-")), None)
+    if not ghsa:
+        return None
+    try:
+        with urllib.request.urlopen(f"https://api.osv.dev/v1/vulns/{ghsa}", timeout=30) as r:
+            severity = json.load(r).get("database_specific", {}).get("severity")
+    except (OSError, ValueError):
+        # the severity is informative only, never fail the audit because of it
+        return None
+    return severity.lower() if severity else None
 
 
 def _check_audited_environment(
