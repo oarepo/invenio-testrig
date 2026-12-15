@@ -190,7 +190,7 @@ def load_repository_audit_artifact(
 
 
 def parse_audit_file(audit_file: Path) -> list[dict]:
-    """Return the vulnerabilities from pip-audit's json output, one entry per vulnerability.
+    """Return the vulnerabilities from the audit json (pip-audit format), one entry per vulnerability.
 
     A missing or unreadable file gives an empty list.
     """
@@ -207,6 +207,7 @@ def parse_audit_file(audit_file: Path) -> list[dict]:
                 {
                     "package": dependency["name"],
                     "version": dependency.get("version"),
+                    "ecosystem": dependency.get("ecosystem", "python"),
                     "id": vuln.get("id"),
                     "aliases": vuln.get("aliases") or [],
                     "fix_versions": vuln.get("fix_versions") or [],

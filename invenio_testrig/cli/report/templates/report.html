@@ -396,6 +396,7 @@
                                     <ul style="margin-top: 0.4rem; font-size: 0.875rem; padding-left: 1.2rem;">
                                         {% for vuln in audit_vulnerabilities %}
                                         <li title="{{ vuln.description or '' }}">
+                                            <small style="color: #6c757d;">[{{ vuln.ecosystem }}]</small>
                                             <span class="package-name">{{ vuln.package }}=={{ vuln.version }}</span>:
                                             {{ vuln.id }}{% if vuln.aliases %} ({{ vuln.aliases|join(", ") }}){% endif %},
                                             {% if vuln.fix_versions %}fixed in {{ vuln.fix_versions|join(", ") }}{% else %}no fix available{% endif %}

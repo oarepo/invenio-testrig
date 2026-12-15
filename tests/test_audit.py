@@ -5,13 +5,13 @@
 # invenio-testrig is free software; you can redistribute it and/or
 # modify it under the terms of the MIT License; see LICENSE file for more
 # details.
-"""Tests for the pip-audit of the repository."""
+"""Tests for the pip-audit and pnpm audit of the repository."""
 
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from invenio_testrig.cli.audit import _log_vulnerabilities
+from invenio_testrig.cli.audit import _log_vulnerabilities, _pnpm_dependencies
 from invenio_testrig.cli.report.data import (
     load_audit_vulnerabilities,
     parse_audit_file,
@@ -50,6 +50,7 @@ def test_parse_audit_file(tmp_path):
         {
             "package": "jinja2",
             "version": "3.1.2",
+            "ecosystem": "python",
             "id": "PYSEC-1",
             "aliases": ["CVE-2024-22195"],
             "fix_versions": ["3.1.3"],
@@ -176,3 +177,35 @@ def test_log_audit_summary_lists_skipped_packages(tmp_path):
     log = log_file.read_text()
     assert "pip-audit checked 2 of 3 installed packages, 1 with known vulnerabilities." in log
     assert "my-local-lib: Dependency not found on PyPI" in log
+
+
+def test_pnpm_dependencies():
+    # shape of ``pnpm audit --json``, two installed versions of one vulnerable package
+    advisory = {
+        "id": 1106913,
+        "module_name": "lodash",
+        "github_advisory_id": "GHSA-35jh-r3h4-6jhm",
+        "cves": ["CVE-2021-23337"],
+        "patched_versions": ">=4.17.21",
+        "title": "Command Injection in lodash",
+        "findings": [{"version": "4.17.15"}, {"version": "4.17.20"}],
+    }
+    unfixed = {"id": 2, "module_name": "lodash", "patched_versions": "<0.0.0",
+               "title": "No fix", "findings": [{"version": "4.17.15"}]}
+
+    dependencies = _pnpm_dependencies({"advisories": {"1": advisory, "2": unfixed}})
+
+    assert [(d["name"], d["version"], d["ecosystem"]) for d in dependencies] == [
+        ("lodash", "4.17.15", "javascript"),
+        ("lodash", "4.17.20", "javascript"),
+    ]
+    assert dependencies[0]["vulns"] == [
+        {
+            "id": "GHSA-35jh-r3h4-6jhm",
+            "aliases": ["CVE-2021-23337"],
+            "fix_versions": [">=4.17.21"],
+            "description": "Command Injection in lodash",
+        },
+        {"id": "2", "aliases": [], "fix_versions": [], "description": "No fix"},
+    ]
+    assert _pnpm_dependencies({}) == []
