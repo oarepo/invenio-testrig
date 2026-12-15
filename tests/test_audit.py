@@ -11,7 +11,11 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from invenio_testrig.cli.audit import _log_vulnerabilities, _pnpm_dependencies
+from invenio_testrig.cli.audit import (
+    _add_python_severity,
+    _log_vulnerabilities,
+    _pnpm_dependencies,
+)
 from invenio_testrig.cli.report.data import (
     load_audit_vulnerabilities,
     parse_audit_file,
@@ -188,6 +192,7 @@ def test_pnpm_dependencies():
         "cves": ["CVE-2021-23337"],
         "patched_versions": ">=4.17.21",
         "title": "Command Injection in lodash",
+        "severity": "high",
         "findings": [{"version": "4.17.15"}, {"version": "4.17.20"}],
     }
     unfixed = {"id": 2, "module_name": "lodash", "patched_versions": "<0.0.0",
@@ -205,7 +210,40 @@ def test_pnpm_dependencies():
             "aliases": ["CVE-2021-23337"],
             "fix_versions": [">=4.17.21"],
             "description": "Command Injection in lodash",
+            "severity": "high",
         },
-        {"id": "2", "aliases": [], "fix_versions": [], "description": "No fix"},
+        {
+            "id": "2",
+            "aliases": [],
+            "fix_versions": [],
+            "description": "No fix",
+            "severity": None,
+        },
     ]
     assert _pnpm_dependencies({}) == []
+
+
+def test_add_python_severity(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "invenio_testrig.cli.audit._osv_severity",
+        lambda ids: "moderate" if "GHSA-h5c8-rqwp-cp95" in ids else None,
+    )
+    audit_file = _write_audit(
+        tmp_path / "audit.json",
+        {
+            "dependencies": [
+                {
+                    "name": "jinja2",
+                    "vulns": [{**VULN, "aliases": ["GHSA-h5c8-rqwp-cp95"]}, VULN],
+                },
+                # pnpm entries already have it
+                {"name": "lodash", "vulns": [{"id": "GHSA-x", "severity": "high"}]},
+            ]
+        },
+    )
+
+    _add_python_severity(audit_file)
+
+    deps = json.loads(audit_file.read_text())["dependencies"]
+    assert [v["severity"] for v in deps[0]["vulns"]] == ["moderate", None]
+    assert deps[1]["vulns"][0]["severity"] == "high"
