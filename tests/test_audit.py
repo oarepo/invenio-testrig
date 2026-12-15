@@ -59,6 +59,7 @@ def test_parse_audit_file(tmp_path):
             "aliases": ["CVE-2024-22195"],
             "fix_versions": ["3.1.3"],
             "description": "xmlattr accepts spaces",
+            "severity": None,
         }
     ]
 
@@ -247,3 +248,22 @@ def test_add_python_severity(tmp_path, monkeypatch):
     deps = json.loads(audit_file.read_text())["dependencies"]
     assert [v["severity"] for v in deps[0]["vulns"]] == ["moderate", None]
     assert deps[1]["vulns"][0]["severity"] == "high"
+
+
+def test_parse_audit_file_keeps_versions_and_all_fields(tmp_path):
+    vuln = {"id": "GHSA-1", "severity": "high", "future_field": 1}
+    audit_file = _write_audit(
+        tmp_path / "audit.json",
+        {
+            "dependencies": [
+                {"name": "lodash", "version": "1", "ecosystem": "javascript", "vulns": [vuln]},
+                {"name": "lodash", "version": "2", "ecosystem": "javascript", "vulns": [vuln]},
+            ]
+        },
+    )
+
+    vulnerabilities = parse_audit_file(audit_file)
+
+    assert [v["version"] for v in vulnerabilities] == ["1", "2"]
+    assert vulnerabilities[0]["severity"] == "high"
+    assert vulnerabilities[0]["future_field"] == 1
