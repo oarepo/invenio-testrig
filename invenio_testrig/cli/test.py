@@ -12,6 +12,7 @@ versions, manages virtual environments, captures test output, and saves
 execution status for report generation.
 """
 
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -64,6 +65,13 @@ from invenio_testrig.report import ExecutionStatus, save_execution_status
     type=str,
     help="Test a specific part of the package (for slow tests)",
 )
+@click.option(
+    "--pytest-opts",
+    "pytest_opts",
+    envvar="PYTEST_OPTS",
+    default="",
+    help="Extra pytest options per package: 'pkg:opts pkg:\"opt1 opt2\"'",
+)
 @with_verbose
 @with_debug
 def cmd_test(
@@ -72,9 +80,11 @@ def cmd_test(
     apply_patches: bool,
     all_packages: bool,
     part: str | None,
+    pytest_opts: str,
     progress: Progress,
 ):
     """2/ Test the package locally - be sure to call setup first."""
+    pytest_opts_by_package = parse_pytest_opts(pytest_opts)
     if part and part.lower() == "none":
         part = None
 
@@ -98,11 +108,11 @@ def cmd_test(
 
     # Test all packages
     if all_packages:
-        _run_test_all_packages(config, apply_patches, use_editable_installation, progress)
+        _run_test_all_packages(config, apply_patches, use_editable_installation, pytest_opts_by_package, progress)
     else:
         # Test single package
         assert package_name is not None  # This is guaranteed by validation above
-        _run_test_package(config, package_name, apply_patches, part_number, use_editable_installation, progress)
+        _run_test_package(config, package_name, apply_patches, part_number, use_editable_installation, pytest_opts_by_package, progress)
 
 
 # endregion
@@ -111,7 +121,22 @@ def cmd_test(
 # region Test Orchestration
 
 
-def _run_test_all_packages(config: Config, apply_patches: bool, use_editable_installation: bool, progress: Progress):
+def parse_pytest_opts(value: str) -> dict[str, str]:
+    """Parse ``pkg:opts pkg:"opt1 opt2"`` into ``{pkg: "opt1 opt2"}``.
+
+    Splitting of the options themselves is left to pytest, which shlex-splits
+    ``PYTEST_ADDOPTS``, so quotes of the other type inside a value are kept.
+    """
+    result = {}
+    for item in shlex.split(value):
+        package, sep, opts = item.partition(":")
+        if not sep:
+            raise click.BadParameter(f"Expected 'package:options', got '{item}'")
+        result[package.lower()] = opts
+    return result
+
+
+def _run_test_all_packages(config: Config, apply_patches: bool, use_editable_installation: bool, pytest_opts: dict[str, str], progress: Progress):
     """Test all packages in config.tested_packages.
 
     :param config: Configuration object containing paths and settings
@@ -131,7 +156,7 @@ def _run_test_all_packages(config: Config, apply_patches: bool, use_editable_ins
         )
 
         try:
-            _run_test_package(config, package_name, apply_patches, None, use_editable_installation, progress)
+            _run_test_package(config, package_name, apply_patches, None, use_editable_installation, pytest_opts, progress)
             results[package_name] = "✅ PASSED"
             progress.success(f"Package '{package_name}' tests passed")
         except click.Abort, subprocess.CalledProcessError, ValueError:
@@ -176,6 +201,7 @@ def _run_test_package(
     apply_patches: bool,
     part_number: int | None,
     use_editable_installation: bool,
+    pytest_opts: dict[str, str],
     progress: Progress,
 ):
     log_dir = config.workdir_path("artifacts") / package_name
@@ -232,6 +258,7 @@ def _run_test_package(
             apply_patches,
             patched,
             part_number,
+            pytest_opts.get(package_name, ""),
             progress,
         )
         progress.text("::endgroup::")
@@ -340,6 +367,7 @@ def _run_tests(
     apply_patches: bool,
     patched: bool,
     part_number: int | None,
+    pytest_opts: str,
     progress: Progress,
 ) -> str:
     """Run tests for an installed package.
@@ -352,6 +380,7 @@ def _run_tests(
     :param apply_patches: Whether patches were applied
     :param patched: Whether any patches were applied to package or dependencies
     :param part_number: Part number of the test to run (None for all parts)
+    :param pytest_opts: Extra pytest options appended to ``PYTEST_ADDOPTS``
     :param progress: Progress reporter for status updates
 
     :return: Test status ("success", "failed", or "skipped")
@@ -468,7 +497,11 @@ def _run_tests(
                 test_command,
                 paths.log_file,
                 timeout=config.user.test_timeout * 60,
-                extra_env=junit_env(paths.junit_file, config.user.env),
+                extra_env=junit_env(
+                    paths.junit_file,
+                    config.user.env,
+                    pytest_opts,
+                ),
             )
         finally:
             if shrink_junit_file(paths.junit_file):

@@ -15,6 +15,9 @@ Unreleased
   vulnerability. The result (with the list of vulnerabilities) is shown in the report and ``data.json``.
   Opt out with the ``skip-audit`` workflow input, ``github --no-audit`` or ``setup --no-audit``.
 - Workflow template 1.7.0 adds the ``skip-audit`` input.
+- New ``pytest-opts`` input (``github --pytest-opts``, ``test --pytest-opts``): extra pytest options
+  per tested package as ``package:options`` items, e.g. ``pkg:-x other:"-k 'not slow' -v"``. They are
+  appended to ``PYTEST_ADDOPTS``. Workflow template 1.8.0 adds the input.
 - ``github``: new ``--non-interactive`` mode for automation. It identifies the dispatched run by
   its name (the ``--name`` value), prints ``run-id:``/``run-url:`` lines, never opens a browser,
   and fails when the workflow file can't be updated.
