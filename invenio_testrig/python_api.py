@@ -80,6 +80,51 @@ def _parse_lock_file_dependencies(lock_path: Path) -> "dict[str, str] | None":
         return None
 
 
+def parse_lock_file_graph(lock_path: Path) -> tuple[str | None, dict[str, list[str]]]:
+    """Parse a uv.lock TOML file and return the root project and the dependency graph.
+
+    The graph maps a package name to the names of its runtime dependencies,
+    including the dependencies brought by the extras it requests
+    (``{name = "x", extra = ["y"]}`` adds x's ``optional-dependencies.y``).
+    Optional and dev dependencies of a package itself are not included, so the
+    graph walked from the root contains only what the root needs at runtime.
+
+    The root is the project in the lock's directory
+    (``source = {virtual|editable = "."}``), None if not found.
+    """
+    with open(lock_path, "rb") as f:
+        packages = tomllib.load(f).get("package", [])
+
+    optional: dict[tuple[str, str], list[dict]] = {}
+    for package in packages:
+        for extra, deps in package.get("optional-dependencies", {}).items():
+            optional.setdefault((package["name"].lower(), extra), []).extend(deps)
+
+    def targets(dep: dict, seen: set) -> set[str]:
+        """Return the dependency name and, recursively, everything its extras bring in."""
+        name = dep["name"].lower()
+        out = {name}
+        for extra in dep.get("extra", []):
+            if (name, extra) not in seen:
+                seen.add((name, extra))
+                for extra_dep in optional.get((name, extra), []):
+                    out |= targets(extra_dep, seen)
+        return out
+
+    root = None
+    graph: dict[str, set[str]] = {}
+    for package in packages:
+        name = package["name"].lower()
+        if package.get("source") in ({"virtual": "."}, {"editable": "."}):
+            root = name
+        edges = graph.setdefault(name, set())
+        for dep in package.get("dependencies", []):
+            edges |= targets(dep, set())
+        edges.discard(name)
+
+    return root, {name: sorted(edges) for name, edges in graph.items()}
+
+
 class PythonAPI:
     """Python package management API using uv.
 

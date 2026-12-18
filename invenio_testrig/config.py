@@ -263,6 +263,16 @@ class RuntimeState:
     use_editable_installation: bool = True
     """Whether to install packages in editable mode (default: True)."""
 
+    root_package: str | None = None
+    """Name of the seed repository project in its uv.lock (None if no lock was available)."""
+
+    dependency_graph: dict[str, list[str]] = field(default_factory=dict)
+    """Package name -> names of its runtime dependencies (incl. requested extras), from uv.lock.
+
+    Lets consumers drop a package together with everything only it pulled in.
+    Empty if no lock was available. Populated by the ``collect`` step.
+    """
+
     packages: dict[str, str] = field(default_factory=dict)
     """All dependencies of the seed repository mapped to their resolved versions.
 

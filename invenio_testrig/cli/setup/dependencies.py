@@ -17,7 +17,7 @@ from invenio_testrig.errors import PatchApplicationError
 from invenio_testrig.github import GitApi, GitCache
 from invenio_testrig.hooks import run_hook
 from invenio_testrig.progress import Progress
-from invenio_testrig.python_api import PythonAPI
+from invenio_testrig.python_api import PythonAPI, parse_lock_file_graph
 from invenio_testrig.types import GitReference
 
 # region Dependency Collection
@@ -70,6 +70,12 @@ def collect_dependencies(
             ignore_uv_lock=ignore_uv_lock,
             install_command=config.user.seed_repository.install,
         )
+        # the lock goes away with the temporary directory, keep the graph
+        lock_path = repo_path / "uv.lock"
+        if lock_path.exists():
+            config.runtime.root_package, config.runtime.dependency_graph = (
+                parse_lock_file_graph(lock_path)
+            )
 
     # Add dependencies to the config
     config.runtime.packages = dependencies
