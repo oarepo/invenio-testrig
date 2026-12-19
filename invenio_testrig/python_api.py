@@ -125,6 +125,31 @@ def parse_lock_file_graph(lock_path: Path) -> tuple[str | None, dict[str, list[s
     return root, {name: sorted(edges) for name, edges in graph.items()}
 
 
+# Runs inside the project's venv: dumps the npm dependencies of every
+# ``invenio_assets.webpack`` bundle (what pywebpack merges into package.json)
+# as JSON to the file given in argv[1] (stdout may be polluted by imports).
+_WEBPACK_DEPENDENCIES_SCRIPT = """
+import json, sys
+from importlib.metadata import entry_points
+
+result = {}
+for ep in entry_points(group="invenio_assets.webpack"):
+    info = result.setdefault(ep.name, {"distribution": ep.dist.name if ep.dist else None})
+    try:
+        bundle = ep.load()
+        # vars(): WebpackThemeBundle proxies unknown attributes to the active theme
+        themes = vars(bundle).get("themes")
+        if not isinstance(themes, dict):
+            themes = {"*": bundle}
+        info["themes"] = {name: theme.dependencies for name, theme in themes.items()}
+    except Exception as e:
+        info["error"] = f"{type(e).__name__}: {e}"
+
+with open(sys.argv[1], "w") as f:
+    json.dump(result, f, indent=2, sort_keys=True)
+"""
+
+
 class PythonAPI:
     """Python package management API using uv.
 
@@ -393,6 +418,26 @@ class PythonAPI:
         dependencies = {pkg["name"]: pkg["version"] for pkg in packages_list}
 
         return dependencies
+
+    def get_webpack_dependencies(self, project_path: Path) -> dict[str, dict] | None:
+        """Get npm dependencies of the ``invenio_assets.webpack`` bundles installed in the venv.
+
+        See :attr:`invenio_testrig.config.RuntimeState.webpack_dependencies` for the format.
+
+        :param project_path: Path to the project directory with virtual environment
+        :return: The bundles' dependencies or None if the project has no venv
+        """
+        python = self._venv_path(project_path) / "bin" / "python"
+        if not python.exists():
+            return None
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output = Path(tmpdir) / "webpack_dependencies.json"
+            call_executable_quietly(
+                [str(python), "-I", "-c", _WEBPACK_DEPENDENCIES_SCRIPT, str(output)],
+                cwd=project_path,
+                env=self.prepare_venv_environment(project_path),
+            )
+            return json.loads(output.read_text())
 
     @staticmethod
     def _venv_path(project_path: Path) -> Path:

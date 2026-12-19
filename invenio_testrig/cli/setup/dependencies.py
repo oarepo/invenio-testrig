@@ -76,6 +76,23 @@ def collect_dependencies(
             config.runtime.root_package, config.runtime.dependency_graph = (
                 parse_lock_file_graph(lock_path)
             )
+        # the venv goes away as well, keep the npm dependencies its webpack bundles
+        # declare; they can be read only from an installed repository, so install
+        # it from the lock if the dependencies were taken from uv.lock directly
+        webpack_dependencies = python_api.get_webpack_dependencies(repo_path)
+        if webpack_dependencies is None:
+            progress.start(
+                "Installing the repository from uv.lock to collect webpack dependencies...",
+                icon="📦",
+            )
+            python_api.install_project(
+                repo_path, install_command=config.user.seed_repository.install
+            )
+            webpack_dependencies = python_api.get_webpack_dependencies(repo_path) or {}
+        config.runtime.webpack_dependencies = webpack_dependencies
+        for name, info in webpack_dependencies.items():
+            if "error" in info:
+                progress.warning(f"Could not load webpack bundle {name}: {info['error']}")
 
     # Add dependencies to the config
     config.runtime.packages = dependencies
