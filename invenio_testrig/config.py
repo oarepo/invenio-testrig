@@ -273,6 +273,18 @@ class RuntimeState:
     Empty if no lock was available. Populated by the ``collect`` step.
     """
 
+    webpack_dependencies: dict[str, dict] = field(default_factory=dict)
+    """npm dependencies declared by the installed ``invenio_assets.webpack`` bundles.
+
+    Maps the entry point name to ``{"distribution": <python dist name>,
+    "themes": {<theme>: {"dependencies": {...}, "devDependencies": {...},
+    "peerDependencies": {...}}}}`` (``"error": <message>`` if the bundle could
+    not be loaded). Unthemed bundles use the ``"*"`` theme. This is what
+    pywebpack merges into the generated ``package.json``. Populated by the
+    ``collect`` step, which installs the seed repository (from its uv.lock if
+    present) for that.
+    """
+
     packages: dict[str, str] = field(default_factory=dict)
     """All dependencies of the seed repository mapped to their resolved versions.
 
