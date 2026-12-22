@@ -118,6 +118,12 @@ RUN_LOOKUP_DELAY = 2.0
     help="Run thorough UI tests in addition to API tests. If not set, only smoketests are run.",
 )
 @click.option(
+    "--e2e-a11y-warnings",
+    is_flag=True,
+    default=False,
+    help="Report accessibility violations of the E2E UI tests as warnings instead of failing them.",
+)
+@click.option(
     "--ignore-uv-lock",
     is_flag=True,
     help="Ignore uv.lock files and use latest compatible versions for tests",
@@ -185,6 +191,7 @@ def github_cmd(
     seed_branch: str | None,
     e2e: str | None,
     e2e_ui: bool,
+    e2e_a11y_warnings: bool,
     ignore_uv_lock: bool,
     config_file: str | None,
     slow_test_splitting: bool,
@@ -294,6 +301,7 @@ def github_cmd(
         repository,
         e2e,
         e2e_ui,
+        e2e_a11y_warnings,
         ignore_uv_lock,
         config_file,
         slow_test_splitting,
@@ -848,6 +856,7 @@ def _dispatch_workflow(
     repository: str | None,
     e2e: str | None,
     e2e_ui: bool,
+    e2e_a11y_warnings: bool,
     ignore_uv_lock: bool,
     config_file: str | None,
     slow_test_splitting: bool,
@@ -871,6 +880,7 @@ def _dispatch_workflow(
     :param repository: Override repository.git configuration
     :param e2e: Override repository.e2e configuration
     :param e2e_ui: Run thorough UI tests in addition to API tests
+    :param e2e_a11y_warnings: Report accessibility violations as warnings, not failures
     :param ignore_uv_lock: Ignore uv.lock files and use latest compatible versions
     :param config_file: Path to configuration file or URL
     :param slow_test_splitting: Enable splitting of slow tests into multiple parts
@@ -941,6 +951,10 @@ def _dispatch_workflow(
 
         if e2e_ui:
             workflow_cmd.extend(["-f", f"e2e-ui={str(e2e_ui).lower()}"])
+
+        # Only sent when set: the input was added in template 1.9.0
+        if e2e_a11y_warnings:
+            workflow_cmd.extend(["-f", "e2e-a11y-warnings=true"])
 
         # Add ignore-uv-lock if provided
         if ignore_uv_lock:

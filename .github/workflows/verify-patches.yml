@@ -64,7 +64,12 @@ on:
         required: false
         type: string
       e2e-ui:
-        description: "Run thorough E2E UI tests. Default is smoketests only."
+        description: "Run the whole E2E suite, UI tests included. Default is the REST API tests only (smoke test)."
+        required: false
+        type: boolean
+        default: false
+      e2e-a11y-warnings:
+        description: "Report accessibility violations of the E2E UI tests as warnings. Default: they fail the tests."
         required: false
         type: boolean
         default: false
@@ -160,6 +165,8 @@ env:
 
   # E2E UI tests flag
   THOROUGH_E2E_UI: ${{ inputs.e2e-ui || false }}
+  # accessibility violations as warnings instead of errors
+  E2E_A11Y_WARNINGS: ${{ inputs.e2e-a11y-warnings || false }}
 
   # Use editable installation flag
   USE_EDITABLE_INSTALLATION: ${{ inputs.use-editable-installation != false }}
@@ -544,6 +551,9 @@ jobs:
               E2E_ARGS+=("--thorough-ui")
           else
               E2E_ARGS+=("--smoketest-ui")
+          fi
+          if [ "${{ env.E2E_A11Y_WARNINGS }}" == "true" ]; then
+              E2E_ARGS+=("--a11y-warnings")
           fi
           echo "smoketests: env is ${{ env.THOROUGH_E2E_UI }}, args are ${E2E_ARGS[@]}"
           invenio-testrig repo e2e \

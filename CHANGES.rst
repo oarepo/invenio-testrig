@@ -10,6 +10,18 @@ Changes
 
 Unreleased
 
+- ``repo e2e`` follows the current invenio-e2e setup (its README steps): keeps the repository's own
+  ``e2e/`` (copies the template only if there is none), generates the test users, communities and
+  records (``invenio-e2e-prepare-fixtures``), sets up the services without demo data (or with
+  ``e2e_setup`` from ``e2e/env.sh``), runs ``invenio-e2e-run-server`` (Granian, Celery, Mailpit) and
+  waits until it answers instead of a fixed minute. ``--thorough-ui`` (workflow input ``e2e-ui``)
+  runs the whole suite, the UI tests included; otherwise the REST API tests (``--project API``).
+  ``--max-failures`` is gone, so a run reports every failing test. The ``default`` S3 bucket gets
+  CORS (any origin; GET, PUT, POST, HEAD; ``ETag`` exposed) for the browser's direct multipart uploads.
+  Accessibility violations fail the UI tests (``E2E_A11Y_FAIL=1`` for invenio-e2e); the new
+  ``e2e-a11y-warnings`` workflow input (``repo e2e --a11y-warnings``) reports them as warnings.
+- ``github``: new ``--e2e-a11y-warnings``, passed as the ``e2e-a11y-warnings`` input. Workflow template 1.9.0
+  adds the input.
 - New ``repo audit`` command and ``audit_repository`` workflow job: the seed repository is installed
   with the patches applied and its packages are checked with ``pip-audit``; the job fails on any known
   vulnerability. The result (with the list of vulnerabilities) is shown in the report and ``data.json``.

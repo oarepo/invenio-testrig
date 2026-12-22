@@ -14,9 +14,12 @@ execution status for report generation.
 
 import os
 import shutil
+import ssl
 import subprocess
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import click
@@ -49,6 +52,12 @@ from .repo_test import (
 @click.option("--apply-patches", is_flag=True, default=False)
 @click.option("--thorough-ui", is_flag=True, default=False)
 @click.option("--smoketest-ui", is_flag=True, default=False)
+@click.option(
+    "--a11y-warnings",
+    is_flag=True,
+    default=False,
+    help="Report accessibility violations as warnings instead of failing the tests.",
+)
 @with_progress
 @with_config
 @with_verbose
@@ -60,6 +69,7 @@ def cmd_repo_test(
     apply_patches: bool,
     thorough_ui: bool,
     smoketest_ui: bool,
+    a11y_warnings: bool,
 ):
     """Run tests for the given repository."""
     progress.info("Will run E2E tests for the repository")
@@ -67,6 +77,7 @@ def cmd_repo_test(
     progress.info(f"Thorough UI: {thorough_ui}")
     progress.info(f"Smoketest UI: {smoketest_ui}")
     progress.info(f"Ignore UV lock: {ignore_uv_lock}")
+    progress.info(f"Accessibility violations as warnings: {a11y_warnings}")
 
     paths = repository_artifact_paths(config, "e2e", apply_patches)
     log_dir = paths.status_file.parent
@@ -96,13 +107,15 @@ def cmd_repo_test(
     workspace_yaml = parent_directory / "pnpm-workspace.yaml"
     workspace_yaml.write_text("packages:\n  - repo/e2e\n  - invenio-e2e\n")
 
-    # 2. Copy e2e directory from invenio-e2e into the repository
-    shutil.copytree(test_e2e_path / "e2e", test_repository_path / "e2e")
+    # 2. Copy the e2e template from invenio-e2e unless the repository has its own
+    e2e_path = test_repository_path / "e2e"
+    if not e2e_path.exists():
+        shutil.copytree(test_e2e_path / "e2e", e2e_path)
 
     # 3. Install dependencies
     subprocess.run(
         ["pnpm", "install"],
-        cwd=test_repository_path / "e2e",
+        cwd=e2e_path,
         check=True,
         env=os.environ | config.user.env,
     )
@@ -128,9 +141,23 @@ def cmd_repo_test(
             progress.info(".invenio:")
             progress.info((test_repository_path / ".invenio").read_text())
 
+            # The steps of the invenio-e2e README ("Steps"); its CI workflow does the same.
+            # 5: test users (one set per Playwright worker, the admin), communities, records
             python_api.run_in_venv(
                 test_repository_path,
-                ["invenio-cli", "services", "setup"],
+                ["pnpm", "exec", "invenio-e2e-prepare-fixtures"],
+                cwd=e2e_path,
+            )
+
+            # 6: services with the fixtures; the tests search users by their public
+            # profile and email. e2e/env.sh may define the repository's own setup.
+            python_api.run_in_venv(
+                test_repository_path,
+                ["bash", "-c", SETUP_SCRIPT],
+                extra_env={
+                    "INVENIO_ACCOUNTS_DEFAULT_USER_VISIBILITY": "public",
+                    "INVENIO_ACCOUNTS_DEFAULT_EMAIL_VISIBILITY": "public",
+                },
             )
 
             python_api.run_in_venv(
@@ -138,142 +165,64 @@ def cmd_repo_test(
                 ["docker", "ps"],
             )
 
-            python_api.run_in_venv(
-                test_repository_path,
-                [
-                    "invenio",
-                    "roles",
-                    "create",
-                    "admin",
-                ],
-            )
-            python_api.run_in_venv(
-                test_repository_path,
-                [
-                    "invenio",
-                    "access",
-                    "allow",
-                    "administration-access",
-                    "role",
-                    "admin",
-                ],
-            )
-            python_api.run_in_venv(
-                test_repository_path,
-                [
-                    "invenio",
-                    "users",
-                    "create",
-                    "admin@demo.org",
-                    "--password",
-                    "123456",
-                    "--active",
-                    "--confirm",
-                ],
-            )
-            python_api.run_in_venv(
-                test_repository_path,
-                [
-                    "invenio",
-                    "roles",
-                    "add",
-                    "admin@demo.org",
-                    "admin",
-                ],
-            )
-            python_api.run_in_venv(
-                test_repository_path,
-                [
-                    "invenio",
-                    "access",
-                    "allow",
-                    "superuser-access",
-                    "user",
-                    "admin@demo.org",
-                ],
-            )
-
             # create an s3 bucket for the test data
             create_s3_location(python_api, test_repository_path, progress)
 
-            # run the invenio-cli run in a background process
-            #
-            # invenio-cli may live outside the repository venv (it is installed
-            # into its own virtualenv and exposed on PATH), so resolve it via
-            # the same PATH that run_in_venv uses (repo venv bin first).
+            # 7: translations for the locale-independent assertions, and the browser
+            python_api.run_in_venv(
+                test_repository_path,
+                [
+                    "pnpm",
+                    "run",
+                    "build-translations",
+                    "-l",
+                    "en",
+                    "-l",
+                    "de",
+                    "-l",
+                    "cs",
+                ],
+                cwd=e2e_path,
+            )
+            python_api.run_in_venv(
+                test_repository_path,
+                [
+                    "pnpm",
+                    "exec",
+                    "playwright",
+                    "install",
+                    *(["--with-deps"] if os.environ.get("CI") else []),
+                    "chromium",
+                ],
+                cwd=e2e_path,
+            )
+
+            # 8: the server (Granian, Celery worker and beat, Mailpit for the emails);
+            # it sets the test-only settings (rate limit off, ...) itself
             server_log_fh = open(server_log_file, "w")
             runner_handle = subprocess.Popen(
-                ["invenio-cli", "run", "all", "--no-debug"],
-                cwd=test_repository_path,
-                env={
-                    **python_api.prepare_venv_environment(test_repository_path),
-                    "INVENIO_RATELIMIT_ENABLED": "False",
-                    "INVENIO_RECORDS_RESOURCES_FILES_ALLOWED_DOMAINS": '["inveniordm.docs.cern.ch"]',
-                    "FLASK_DEBUG": "False",
-                    "INVENIO_SITE_UI_URL": "https://127.0.0.1:5000",
-                    "INVENIO_SITE_API_URL": "https://127.0.0.1:5000/api",
-                },
+                ["pnpm", "exec", "invenio-e2e-run-server"],
+                cwd=e2e_path,
+                env=python_api.prepare_venv_environment(test_repository_path),
                 stdout=server_log_fh,
                 stderr=server_log_fh,
             )
-            #
-            # we need to wait cca 1 minute for the output to be ready
-            time.sleep(60)
+            wait_for_server(runner_handle, progress)
 
-            for locale in ["en", "de", "cs"]:
-                python_api.run_in_venv(
-                    test_repository_path,
-                    [
-                        "pnpm",
-                        "run",
-                        "build-translations",
-                        "--",
-                        "-l",
-                        locale,
-                    ],
-                    cwd=test_repository_path / "e2e",
-                )
-
-            # for now, remove the ui tests, only run api tests
-            # ui_spec = test_repository_path / "e2e" / "tests" / "invenio.spec.ts"
-            # if ui_spec.exists():
-            #     ui_spec.unlink()
-
-            subprocess.run(
-                ["npx", "playwright", "install"],
-                cwd=test_repository_path / "e2e",
-                check=True,
-                env=os.environ | config.user.env,
-            )
-
-            playwright_opts = ["--max-failures", "10", "--retries", "1"]
-
+            # 9: the tests. Smoke test: the REST API tests only; thorough: everything,
+            # the UI suites included.
+            playwright_opts = ["--retries", "1"]
             if not thorough_ui:
-                # always run API tests
-                playwright_grep = [
-                    "@api",
-                ]
-                if smoketest_ui:
-                    playwright_grep.append("@smoke")
-                playwright_opts.extend(["--grep", "|".join(playwright_grep)])
+                playwright_opts.extend(["--project", "API"])
 
             progress.info(f"Running Playwright tests with {' '.join(playwright_opts)}")
 
-            subprocess.run(
-                ["npx", "playwright", "test", *playwright_opts],
-                cwd=test_repository_path / "e2e",
-                check=True,
-                env={
-                    **os.environ,
-                    **config.user.env,
-                    "INVENIO_USER_EMAIL": os.environ.get(
-                        "INVENIO_USER_EMAIL", "user@demo.org"
-                    ),
-                    "INVENIO_USER_PASSWORD": os.environ.get(
-                        "INVENIO_USER_PASSWORD", "123456"
-                    ),
-                    # "CI": "1",
-                },
+            python_api.run_in_venv(
+                test_repository_path,
+                ["bash", "-c", TEST_SCRIPT, "playwright", *playwright_opts],
+                cwd=e2e_path,
+                # invenio-e2e fails the accessibility tests on violations only with this
+                extra_env={"E2E_A11Y_FAIL": "0" if a11y_warnings else "1"},
                 timeout=config.user.test_timeout * 60
                 if config.user.test_timeout
                 else None,
@@ -314,6 +263,39 @@ def cmd_repo_test(
             shutil.copytree(playwright_report_src, playwright_report_dst)
 
 
+SETUP_SCRIPT = """
+if [ -f e2e/env.sh ]; then source e2e/env.sh; fi
+if type e2e_setup >/dev/null 2>&1; then e2e_setup; else invenio-cli services setup -N; fi
+"""
+"""Creates the services and loads the fixtures (README step 6), without demo records."""
+
+TEST_SCRIPT = """
+if [ -f env.sh ]; then source env.sh; fi
+pnpm exec playwright test "$@"
+"""
+"""Runs Playwright with the repository's e2e/env.sh settings (e.g. RECORDS_API_PATH)."""
+
+SERVER_URL = "https://127.0.0.1:5000/"
+
+
+def wait_for_server(
+    handle: subprocess.Popen, progress: Progress, timeout: float = 600
+) -> None:
+    """Wait until the server answers, or fail if it exits or does not start in time."""
+    context = ssl._create_unverified_context()  # the test certificate is self-signed
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if handle.poll() is not None:
+            raise RuntimeError(f"The server exited with {handle.returncode}")
+        try:
+            urllib.request.urlopen(SERVER_URL, context=context, timeout=10)
+            progress.info("The server is up")
+            return
+        except urllib.error.URLError, OSError:
+            time.sleep(5)
+    raise RuntimeError(f"The server did not answer at {SERVER_URL} in {timeout} s")
+
+
 CREATE_S3_BUCKET_SCRIPT = """
 import s3fs
 from flask import current_app
@@ -332,13 +314,30 @@ else:
     else:
         fs.mkdir("default")
         print("Bucket 'default' created.")
+    # multipart uploads go from the browser straight to S3 (pre-signed part URLs):
+    # without CORS the browser blocks them and the upload is never committed
+    fs.call_s3(
+        "put_bucket_cors",
+        Bucket="default",
+        CORSConfiguration={
+            "CORSRules": [
+                {
+                    "AllowedOrigins": ["*"],
+                    "AllowedMethods": ["GET", "PUT", "POST", "HEAD"],
+                    "AllowedHeaders": ["*"],
+                    "ExposeHeaders": ["ETag"],
+                }
+            ]
+        },
+    )
+    print("Bucket 'default' CORS set.")
 """
 
 
 def create_s3_location(
     python_api: PythonAPI, repository_path: Path, progress: Progress
 ):
-    """Create the 'default' bucket in the repository's S3 service.
+    """Create the 'default' bucket in the repository's S3 service, with CORS.
 
     The bucket is created from within ``invenio shell`` with invenio-s3's own
     connection settings, so endpoint, credentials and TLS handling are exactly

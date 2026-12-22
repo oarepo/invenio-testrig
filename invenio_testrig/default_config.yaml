@@ -91,7 +91,7 @@ seed_repository:
   # above doesn't have an e2e directory, it will be copied from this package.
   # If no e2e configuration is provided, only unit tests will run (no e2e tests).
   #
-  # e2e: oarepo/invenio-e2e@log-xhr
+  # e2e: oarepo/invenio-e2e@simplify-tests
   e2e:
 
   #
