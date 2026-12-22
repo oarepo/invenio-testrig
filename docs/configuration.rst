@@ -63,7 +63,7 @@ Example:
 
    seed_repository:
      git: oarepo/inveniordm-reference-repo@master
-     e2e: oarepo/invenio-e2e@log-xhr
+     e2e: oarepo/invenio-e2e@simplify-tests
 
 github
 ~~~~~~

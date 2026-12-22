@@ -205,9 +205,22 @@ is linked from the generated test report.
 Note that pytest rewrites the file on each session, so a test command that invokes pytest
 multiple times only keeps the results of the last session.
 
-### 6. End-to-End Testing *(Work in Progress)*
+### 6. End-to-End Testing
 
-Optionally, the testrig can run end-to-end tests on the complete seed repository to verify that everything works together in a real application scenario.
+Optionally (when `seed_repository.e2e` is configured), the testrig runs the
+[invenio-e2e](https://github.com/oarepo/invenio-e2e) Playwright suite on the complete seed
+repository, with the patches applied, to verify that everything works together in a real
+application. It follows the steps of the invenio-e2e README: the repository's `e2e/` folder
+(the invenio-e2e template if it has none), the generated test users, communities and records,
+`invenio-cli services setup -N` (or `e2e_setup` from the repository's `e2e/env.sh`), the server
+`invenio-e2e-run-server` (Granian, Celery, Mailpit) and `playwright test`.
+
+By default only the REST API tests run (smoke test); the `e2e-ui` workflow input
+(`github --e2e-ui`, `repo e2e --thorough-ui`) runs the whole suite, the UI tests included. Accessibility violations
+found by the UI tests (axe) fail them; the `e2e-a11y-warnings` workflow input
+(`github --e2e-a11y-warnings`, `repo e2e --a11y-warnings`) reports them as warnings
+instead. Client repositories created by `github` need workflow template 1.9.0 for it. The Playwright report
+and the server log are stored with the artifacts.
 
 ### 7. Generating the Report
 
@@ -266,7 +279,7 @@ Configuration for the seed InvenioRDM repository used as the foundation for test
 ```yaml
 seed_repository:
   git: oarepo/inveniordm-reference-repo@master
-  e2e: oarepo/invenio-e2e@log-xhr
+  e2e: oarepo/invenio-e2e@simplify-tests
 ```
 
 #### 2. github
