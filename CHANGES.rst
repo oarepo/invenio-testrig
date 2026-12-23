@@ -23,6 +23,9 @@ Unreleased
 - Report: a repository run (tests, e2e, audit) that crashes, e.g. because the server does not start or
   the installation fails, is reported as failed instead of "Not tested"; the error is in its log.
   Failed repository tests, e2e tests and audit now also set the overall status to "Complete with Errors".
+- ``repo e2e`` runs the server in its own process group. Stopping it (``kill 0`` in
+  ``invenio-e2e-run-server``) no longer kills the testrig and the GitHub runner, which cancelled the
+  job before the results were uploaded and left the e2e result "Pending" in the report.
 - ``github``: new ``--e2e-a11y-warnings``, passed as the ``e2e-a11y-warnings`` input. Workflow template 1.9.0
   adds the input.
 - New ``repo audit`` command and ``audit_repository`` workflow job: the seed repository is installed
