@@ -128,7 +128,9 @@ runs:
         # nor the tools virtualenv is affected by its (many) dependencies. It is
         # created outside of the checkout to not be influenced by the project metadata.
         uv venv "$CLI_VENV" --python ${{ inputs.invenio-cli-python-version }}
-        uv pip install --python "$CLI_VENV/bin/python" invenio-cli
+        # TODO: invenio-cli imports distutils, which python >= 3.12 only has through setuptools,
+        # but does not declare the dependency (it used to come with pipenv < 2026.14.5).
+        uv pip install --python "$CLI_VENV/bin/python" invenio-cli setuptools
 
         # Only the executables needed on PATH are linked into .tools: invenio-cli
         # itself and pipenv, which invenio-cli runs as a subprocess.
