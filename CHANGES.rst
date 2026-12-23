@@ -29,6 +29,8 @@ Unreleased
 - Workflow: the OS packages are installed from the GitHub Actions cache (``eclipse-score/apt-install``,
   pinned to a commit), so stalled Ubuntu mirrors no longer delay every job. The ``prepare`` job, which
   fills the cache, gives up after 15 minutes.
+- Workflow: ``setuptools`` is installed together with ``invenio-cli``, which needs its ``distutils`` but
+  does not declare it. All jobs failed since pipenv 2026.14.5, which no longer depends on setuptools.
 - ``github``: new ``--e2e-a11y-warnings``, passed as the ``e2e-a11y-warnings`` input. Workflow template 1.9.0
   adds the input.
 - New ``repo audit`` command and ``audit_repository`` workflow job: the seed repository is installed
