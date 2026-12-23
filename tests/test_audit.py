@@ -27,7 +27,7 @@ VULN = {
     "id": "PYSEC-1",
     "fix_versions": ["3.1.3"],
     "aliases": ["CVE-2024-22195"],
-    "description": "xmlattr accepts spaces",
+    "description": 'xmlattr accepts "spaces" <b>',
 }
 
 AUDIT_OUTPUT = {
@@ -58,7 +58,7 @@ def test_parse_audit_file(tmp_path):
             "id": "PYSEC-1",
             "aliases": ["CVE-2024-22195"],
             "fix_versions": ["3.1.3"],
-            "description": "xmlattr accepts spaces",
+            "description": VULN["description"],
             "severity": None,
         }
     ]
@@ -133,6 +133,8 @@ def test_report_template_shows_audit(tmp_path):
     assert "1 vulnerability" in html
     assert "jinja2==3.1.2" in html
     assert "artifacts/audit/patched_audit.json" in html
+    assert 'title="xmlattr accepts &#34;spaces&#34; &lt;b&gt;"' in html
+    assert html.count("<div") == html.count("</div>")
 
 
 def test_frozen_package_names(tmp_path):

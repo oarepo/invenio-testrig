@@ -9,7 +9,9 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
+from invenio_testrig.cli.report.playwright import load_playwright_report
 from invenio_testrig.cli.utils import test_artifact_paths
 from invenio_testrig.config import Config
 from invenio_testrig.progress import Progress
@@ -234,9 +236,39 @@ def load_audit_vulnerabilities(
     """Return the vulnerabilities found by the audit run that produced ``audit_result``."""
     if audit_result is None:
         return []
-    variant = (
+    variant = _shown_variant(audit_result)
+    return parse_audit_file(artefacts_path / "audit" / f"{variant}_audit.json")
+
+
+def _shown_variant(result: ReportPackageData) -> str:
+    """Return the variant shown in the report: patched, or original if patched did not run."""
+    return (
         "patched"
-        if audit_result.patched.status not in ("skipped", "pending")
+        if result.patched.status not in ("skipped", "pending")
         else "original"
     )
-    return parse_audit_file(artefacts_path / "audit" / f"{variant}_audit.json")
+
+
+def load_e2e_tests(
+    e2e_result: ReportPackageData | None, artefacts_path: Path, progress: Progress
+) -> dict[str, Any] | None:
+    """Return the results of the e2e tests, read from their Playwright HTML report.
+
+    :return: See :func:`~invenio_testrig.cli.report.playwright.load_playwright_report`,
+        with ``report_dir`` (relative to the testrig report) added; only ``report_dir`` if
+        the Playwright report can not be read. None if there is no Playwright report,
+        e.g. because the server did not start.
+    """
+    if e2e_result is None:
+        return None
+    directory = f"{_shown_variant(e2e_result)}_playwright-report"
+    report_dir = artefacts_path / "e2e" / directory
+    if not (report_dir / "index.html").exists():
+        return None
+    result: dict[str, Any] = {"report_dir": f"{e2e_result.artefact_dir}/{directory}"}
+    try:
+        result |= load_playwright_report(report_dir)
+    except Exception as e:
+        # the format is internal to Playwright: its change must not break the report
+        progress.warning(f"Can not read {report_dir}: {type(e).__name__}: {e}")
+    return result

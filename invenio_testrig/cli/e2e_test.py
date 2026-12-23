@@ -226,6 +226,8 @@ def cmd_repo_test(
                 test_repository_path,
                 ["bash", "-c", TEST_SCRIPT, "playwright", *playwright_opts],
                 cwd=e2e_path,
+                capture_to_file=paths.log_file,
+                tee_output=True,
                 # invenio-e2e fails the accessibility tests on violations only with this
                 extra_env={"E2E_A11Y_FAIL": "0" if a11y_warnings else "1"},
                 timeout=config.user.test_timeout * 60

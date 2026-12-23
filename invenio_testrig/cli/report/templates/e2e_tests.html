@@ -1,0 +1,70 @@
+{# Results of the Playwright tests. #}
+{% set filters = [("failed", "❌", "failed"), ("flaky", "⚠️", "flaky"), ("passed", "✅", "passed"), ("skipped", "⏭️", "skipped")] %}
+<div class="card" id="e2e-tests">
+    <div class="card-header">
+        <span class="emoji-icon">🎭</span>E2E Tests
+    </div>
+    <div class="card-body">
+        <p>
+            {% for key, icon, status in filters if e2e_tests[key] %}
+            <a href="{{ e2e_tests.report_dir }}/index.html#?q=s:{{ status }}" target="_blank" class="text-decoration-none me-3">{{ icon }} {{ e2e_tests[key] }} {{ key }}</a>
+            {% endfor %}
+            <span class="text-secondary me-3">{{ e2e_tests.total }} tests in {{ e2e_tests.duration_seconds // 60 }}m {{ e2e_tests.duration_seconds % 60 }}s</span>
+            <a href="{{ e2e_tests.report_dir }}/index.html" target="_blank">📋 playwright report</a>
+        </p>
+        {% for error in e2e_tests.errors %}
+        <pre class="text-danger" style="white-space: pre-wrap;">{{ error }}</pre>
+        {% endfor %}
+        {% if e2e_tests.tests %}
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th style="width: 10%;">Result</th>
+                        <th style="width: 30%;">Test</th>
+                        <th style="width: 45%;">Error</th>
+                        <th style="width: 15%;">Artifacts</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for test in e2e_tests.tests %}
+                    <tr>
+                        <td>
+                            {% if test.outcome == "failed" %}
+                            <span class="result-icon">❌</span><strong>Fail</strong>
+                            {% else %}
+                            <span class="result-icon">⚠️</span><strong>Flaky</strong>
+                            {% endif %}
+                            {% if test.attempts > 1 %}<br><small class="text-secondary">{{ test.attempts }} attempts</small>{% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ e2e_tests.report_dir }}/{{ test.link }}" target="_blank" class="package-name">{{ test.title }}</a>
+                            <br><small class="text-secondary" style="overflow-wrap: anywhere;">[{{ test.project }}] {{ test.file }}:{{ test.line }}</small>
+                        </td>
+                        <td style="overflow-wrap: anywhere;">
+                            {% for error in test.errors %}
+                            <details>
+                                <summary>{{ error.split("\n")[0] }}</summary>
+                                <pre style="white-space: pre-wrap;">{{ error }}</pre>
+                            </details>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            <ul class="link-list" style="margin-top: 0;">
+                                <li><a href="{{ e2e_tests.report_dir }}/{{ test.link }}" target="_blank">📋 details, trace</a></li>
+                                {% for video in test.videos %}
+                                <li><a href="{{ e2e_tests.report_dir }}/{{ video }}" target="_blank">🎬 video{% if test.videos|length > 1 %} {{ loop.index }}{% endif %}</a></li>
+                                {% endfor %}
+                                {% for screenshot in test.screenshots %}
+                                <li><a href="{{ e2e_tests.report_dir }}/{{ screenshot }}" target="_blank">🖼️ screenshot{% if test.screenshots|length > 1 %} {{ loop.index }}{% endif %}</a></li>
+                                {% endfor %}
+                            </ul>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
