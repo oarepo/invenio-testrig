@@ -36,22 +36,30 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # Installs from .deb files in the GitHub Actions cache, as the Ubuntu mirrors sometimes
+    # stall for many minutes. Runs with sudo, so it is pinned to a reviewed commit: review
+    # the changes before updating it.
     - name: Set up OS requirements
-      shell: bash
-      run: |
-        echo "::group::Setting up OS requirements"
-        sudo apt-get update -qq
-        sudo DEBIAN_FRONTEND=noninteractive \
-          apt-get install -y -qq \
-            tree \
-            graphviz imagemagick \
-            libssl-dev libffi-dev \
-            libxml2-dev libxslt1-dev zlib1g-dev \
-            libcairo2-dev pkg-config \
-            fonts-dejavu imagemagick \
-            libpq-dev libjpeg-dev \
-            krb5-user libkrb5-dev libcrypt-dev
-        echo "::endgroup::"
+      uses: eclipse-score/apt-install@c1b9a8ff92a064cd3eac3a3e5071ae62ac7eb496 # v2.0.0
+      with:
+        recommends: "true"
+        packages: |
+          tree
+          graphviz
+          imagemagick
+          libssl-dev
+          libffi-dev
+          libxml2-dev
+          libxslt1-dev
+          zlib1g-dev
+          libcairo2-dev
+          pkg-config
+          fonts-dejavu
+          libpq-dev
+          libjpeg-dev
+          krb5-user
+          libkrb5-dev
+          libcrypt-dev
 
     # set up 3.14 if python-version is not 3.14.x
     - name: Setup Python

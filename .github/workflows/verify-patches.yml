@@ -213,6 +213,9 @@ jobs:
           path: .pipeline
 
       - name: Prepare python and tools
+        # The first job fills the apt cache for the others; without a cache entry, a stalled
+        # Ubuntu mirror could hold it for hours.
+        timeout-minutes: 15
         uses: ./.pipeline/.github/actions/action-install-tools
         with:
           python-version: ${{ env.PYTHON_VERSION }}
