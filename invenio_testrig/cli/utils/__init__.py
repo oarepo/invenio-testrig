@@ -151,10 +151,13 @@ def test_run_context(
     On :exc:`subprocess.TimeoutExpired`: logs the timeout, saves ``"failed"``
     status, processes warnings, and raises a ``CalledProcessError(-1)`` so
     callers see a uniform exception type.
+    On any other exception (e.g. a server that did not start): appends the error
+    to the log file, saves ``"failed"`` status, processes warnings, and re-raises.
 
     :param paths: Artifact file paths for this run variant.
     :param package_info: Package metadata written into the status file.
-    :param dependencies: Patched dependency list written into the status file.
+    :param dependencies: Patched dependency list written into the status file. It is
+                         read when the block ends, so the block may still fill it.
     :param timeout_cmd: Command to embed in the synthetic ``CalledProcessError``
                         raised on timeout (for upstream error context).
     :param timeout_minutes: Timeout value used in the human-readable log message.
@@ -182,6 +185,18 @@ def test_run_context(
             ExecutionStatus(status="failed", package=package_info, dependencies=dependencies),
         )
         raise subprocess.CalledProcessError(returncode=-1, cmd=timeout_cmd)
+    except Exception as e:
+        # Without a status file the report could not tell the crash from a skipped run
+        message = f"Tests crashed for {label}: {type(e).__name__}: {e}"
+        progress.error(message)
+        with paths.log_file.open("a") as log:
+            log.write(f"{message}\n")
+        process_warnings(paths.log_file, paths.warnings_file, paths.simplified_log_file)
+        save_execution_status(
+            paths.status_file,
+            ExecutionStatus(status="failed", package=package_info, dependencies=dependencies),
+        )
+        raise
     else:
         process_warnings(paths.log_file, paths.warnings_file, paths.simplified_log_file)
         save_execution_status(

@@ -61,9 +61,7 @@ def cmd_repo_test(
         return
 
     test_repository_path = config.workdir / "tested-repo"
-    patched_dependencies = install_repository_with_patches(
-        config, test_repository_path, ignore_uv_lock, apply_patches, progress
-    )
+    patched_dependencies: list[TestedPackageInfo] = []
     repo_info = config.user.seed_repository.as_tested_package_info()
 
     with test_run_context(
@@ -75,6 +73,12 @@ def cmd_repo_test(
         label="repository",
         progress=progress,
     ):
+        # inside the context, so that a failed installation is reported as well
+        patched_dependencies.extend(
+            install_repository_with_patches(
+                config, test_repository_path, ignore_uv_lock, apply_patches, progress
+            )
+        )
         run_repository_tests(config, test_repository_path, paths.log_file)
         save_freeze(config, test_repository_path, paths.freeze_file)
 

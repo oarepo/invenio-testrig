@@ -20,6 +20,9 @@ Unreleased
   CORS (any origin; GET, PUT, POST, HEAD; ``ETag`` exposed) for the browser's direct multipart uploads.
   Accessibility violations fail the UI tests (``E2E_A11Y_FAIL=1`` for invenio-e2e); the new
   ``e2e-a11y-warnings`` workflow input (``repo e2e --a11y-warnings``) reports them as warnings.
+- Report: a repository run (tests, e2e, audit) that crashes, e.g. because the server does not start or
+  the installation fails, is reported as failed instead of "Not tested"; the error is in its log.
+  Failed repository tests, e2e tests and audit now also set the overall status to "Complete with Errors".
 - ``github``: new ``--e2e-a11y-warnings``, passed as the ``e2e-a11y-warnings`` input. Workflow template 1.9.0
   adds the input.
 - New ``repo audit`` command and ``audit_repository`` workflow job: the seed repository is installed

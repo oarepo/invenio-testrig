@@ -32,7 +32,7 @@ from invenio_testrig.cli.base import (
 )
 from invenio_testrig.cli.report.data import parse_audit_file
 from invenio_testrig.cli.utils import test_run_context
-from invenio_testrig.config import Config
+from invenio_testrig.config import Config, TestedPackageInfo
 from invenio_testrig.progress import Progress
 from invenio_testrig.python_api import PythonAPI
 
@@ -70,9 +70,7 @@ def cmd_repo_audit(
         return
 
     audited_repository_path = config.workdir / "audited-repo"
-    patched_dependencies = install_repository_with_patches(
-        config, audited_repository_path, ignore_uv_lock, apply_patches, progress
-    )
+    patched_dependencies: list[TestedPackageInfo] = []
     repo_info = config.user.seed_repository.as_tested_package_info()
 
     python_api = PythonAPI(config.user.env)
@@ -89,6 +87,12 @@ def cmd_repo_audit(
         label="repository audit",
         progress=progress,
     ):
+        # inside the context, so that a failed installation is reported as well
+        patched_dependencies.extend(
+            install_repository_with_patches(
+                config, audited_repository_path, ignore_uv_lock, apply_patches, progress
+            )
+        )
         save_freeze(config, audited_repository_path, paths.freeze_file)
         # pip-audit inspects the environment through its pip, which uv venvs don't have
         python_api.run_in_venv(audited_repository_path, ["uv", "pip", "install", "pip"])
