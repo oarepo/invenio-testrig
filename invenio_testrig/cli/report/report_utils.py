@@ -57,7 +57,8 @@ def get_jinja_template(template_name: str):
     from jinja2 import Environment, FileSystemLoader
 
     env = Environment(
-        loader=FileSystemLoader(searchpath=Path(__file__).parent / "templates")
+        loader=FileSystemLoader(searchpath=Path(__file__).parent / "templates"),
+        autoescape=True,
     )
     return env.get_template(template_name)
 

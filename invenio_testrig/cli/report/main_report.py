@@ -21,6 +21,7 @@ from invenio_testrig.cli.base import (
 )
 from invenio_testrig.cli.report.data import (
     load_audit_vulnerabilities,
+    load_e2e_tests,
     load_repository_artifact,
     load_repository_audit_artifact,
     load_repository_e2e_artifact,
@@ -159,6 +160,7 @@ def generate_report(
     report_output_path: Path,
     progress: Progress,
     audit_vulnerabilities: list[dict] | None = None,
+    e2e_tests: dict[str, Any] | None = None,
 ) -> None:
     """Generate a report based on the execution status of the tested packages."""
     # Filter out packages that are still pending (both patched and original are pending)
@@ -191,6 +193,7 @@ def generate_report(
         "packages": test_results,
         "repository": repository_result,
         "repository_e2e": repository_e2e_result,
+        "e2e_tests": e2e_tests,
         "repository_audit": repository_audit_result,
         "audit_vulnerabilities": audit_vulnerabilities or [],
         **counts,
@@ -307,6 +310,9 @@ def report_cmd(
         progress=progress,
         audit_vulnerabilities=load_audit_vulnerabilities(
             repository_audit_result_data, artefacts_path
+        ),
+        e2e_tests=load_e2e_tests(
+            repository_e2e_result_data, artefacts_path, progress=progress
         ),
     )
 

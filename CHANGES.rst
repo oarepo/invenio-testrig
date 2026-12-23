@@ -23,6 +23,12 @@ Unreleased
 - Report: a repository run (tests, e2e, audit) that crashes, e.g. because the server does not start or
   the installation fails, is reported as failed instead of "Not tested"; the error is in its log.
   Failed repository tests, e2e tests and audit now also set the overall status to "Complete with Errors".
+- Report: new "E2E Tests" section with the test counts and the failed and flaky tests, linked to their
+  details in the Playwright report, videos and screenshots (also ``e2e_tests`` in ``data.json``). The
+  results are read from the Playwright HTML report, no change of the Playwright configuration is needed.
+- Report: all values are HTML-escaped (quotes in a vulnerability description broke its tooltip), and
+  the header background no longer covers the whole page (unclosed ``<div>``).
+- ``repo e2e`` saves the output of Playwright to the e2e log; the link to it in the report was broken.
 - ``repo e2e`` runs the server in its own process group. Stopping it (``kill 0`` in
   ``invenio-e2e-run-server``) no longer kills the testrig and the GitHub runner, which cancelled the
   job before the results were uploaded and left the e2e result "Pending" in the report.

@@ -180,6 +180,7 @@
                         </span>
                     </div>
                 </div>
+            </div>
             <div class="row">
                 <div class="col-md-4">
                     {% if started_at %}
@@ -365,9 +366,16 @@
                                             <strong>{{ e2e_status }}</strong>
                                         {% endif %}
                                     </div>
+                                    {% if e2e_tests and e2e_tests.total is defined %}
+                                    <div style="margin-top: 0.4rem; font-size: 0.875rem;">
+                                        <a href="#e2e-tests">{{ e2e_tests.failed }} failed, {% if e2e_tests.flaky %}{{ e2e_tests.flaky }} flaky, {% endif %}{{ e2e_tests.passed }} passed{% if e2e_tests.skipped %}, {{ e2e_tests.skipped }} skipped{% endif %}</a>
+                                    </div>
+                                    {% endif %}
                                     {% if e2e_status not in ("skipped", "pending") %}
                                     <ul class="link-list" style="margin-top: 0.4rem;">
-                                        <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_playwright-report/index.html" target="_blank">📋 playwright report</a></li>
+                                        {% if e2e_tests %}
+                                        <li><a href="{{ e2e_tests.report_dir }}/index.html" target="_blank">📋 playwright report</a></li>
+                                        {% endif %}
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_status.json" target="_blank">status</a></li>
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_server_log.log" target="_blank">server log</a></li>
                                         <li><a href="{{ repository_e2e.artefact_dir }}/{{ e2e_variant }}_log.log" target="_blank">e2e log</a></li>
@@ -430,6 +438,11 @@
                 </div>
             </div>
         </div>
+        {% endif %}
+
+        <!-- E2E Tests -->
+        {% if e2e_tests and e2e_tests.total is defined %}
+        {% include 'e2e_tests.html' %}
         {% endif %}
 
         <!-- Patched Packages -->

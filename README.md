@@ -220,7 +220,9 @@ By default only the REST API tests run (smoke test); the `e2e-ui` workflow input
 found by the UI tests (axe) fail them; the `e2e-a11y-warnings` workflow input
 (`github --e2e-a11y-warnings`, `repo e2e --a11y-warnings`) reports them as warnings
 instead. Client repositories created by `github` need workflow template 1.9.0 for it. The Playwright report
-and the server log are stored with the artifacts.
+(with the screenshots, videos and traces of the failed tests), its console output and the server log
+are stored with the artifacts. The "E2E Tests" section of the testrig report shows the test counts and
+lists the failed and flaky tests with their errors, linked to the Playwright report, videos and screenshots.
 
 ### 7. Generating the Report
 
