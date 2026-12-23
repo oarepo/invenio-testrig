@@ -32,7 +32,7 @@ from invenio_testrig.cli.base import (
     with_verbose,
 )
 from invenio_testrig.cli.utils import test_run_context
-from invenio_testrig.config import Config
+from invenio_testrig.config import Config, TestedPackageInfo
 from invenio_testrig.progress import Progress
 from invenio_testrig.python_api import PythonAPI
 
@@ -94,31 +94,9 @@ def cmd_repo_test(
     parent_directory = config.workdir / "e2e"
     test_repository_path = parent_directory / "repo"
     test_e2e_path = parent_directory / "invenio-e2e"
-    shutil.copytree(clone_path / "invenio-e2e", test_e2e_path)
-
-    patched_dependencies = install_repository_with_patches(
-        config, test_repository_path, ignore_uv_lock, apply_patches, progress
-    )
+    patched_dependencies: list[TestedPackageInfo] = []
     repo_info = config.user.seed_repository.as_tested_package_info()
 
-    # pnpm workspace
-
-    # 1. Create pnpm-workspace.yaml in parent directory
-    workspace_yaml = parent_directory / "pnpm-workspace.yaml"
-    workspace_yaml.write_text("packages:\n  - repo/e2e\n  - invenio-e2e\n")
-
-    # 2. Copy the e2e template from invenio-e2e unless the repository has its own
-    e2e_path = test_repository_path / "e2e"
-    if not e2e_path.exists():
-        shutil.copytree(test_e2e_path / "e2e", e2e_path)
-
-    # 3. Install dependencies
-    subprocess.run(
-        ["pnpm", "install"],
-        cwd=e2e_path,
-        check=True,
-        env=os.environ | config.user.env,
-    )
     runner_handle = None
     server_log_fh = None
     try:
@@ -131,6 +109,33 @@ def cmd_repo_test(
             label="repository",
             progress=progress,
         ):
+            # inside the context, so that a failed installation is reported as well
+            shutil.copytree(clone_path / "invenio-e2e", test_e2e_path)
+            patched_dependencies.extend(
+                install_repository_with_patches(
+                    config, test_repository_path, ignore_uv_lock, apply_patches, progress
+                )
+            )
+
+            # pnpm workspace
+
+            # 1. Create pnpm-workspace.yaml in parent directory
+            workspace_yaml = parent_directory / "pnpm-workspace.yaml"
+            workspace_yaml.write_text("packages:\n  - repo/e2e\n  - invenio-e2e\n")
+
+            # 2. Copy the e2e template from invenio-e2e unless the repository has its own
+            e2e_path = test_repository_path / "e2e"
+            if not e2e_path.exists():
+                shutil.copytree(test_e2e_path / "e2e", e2e_path)
+
+            # 3. Install dependencies
+            subprocess.run(
+                ["pnpm", "install"],
+                cwd=e2e_path,
+                check=True,
+                env=os.environ | config.user.env,
+            )
+
             python_api = PythonAPI(config.user.env)
 
             python_api.run_in_venv(

@@ -74,6 +74,17 @@ def _is_ok(p: ReportPackageData) -> bool:
     )
 
 
+def _is_repository_run_failed(p: ReportPackageData | None) -> bool:
+    """Whether a repository-level run (tests, e2e, audit) failed.
+
+    Same variant as shown in the report: patched, or original if patched did not run.
+    """
+    if p is None:
+        return False
+    shown = p.patched if p.patched.status not in _INACTIVE else p.original
+    return shown.status == "failed"
+
+
 def _count_report_stats(
     test_results: list[ReportPackageData],
 ) -> tuple[int, int, int, int, int]:
@@ -158,7 +169,16 @@ def generate_report(
     ]
 
     counts = _build_report_counts(test_results)
-    has_errors = (counts["regression_count"] + counts["still_failing_count"]) > 0
+    has_errors = (
+        counts["regression_count"] + counts["still_failing_count"]
+    ) > 0 or any(
+        _is_repository_run_failed(result)
+        for result in (
+            repository_result,
+            repository_e2e_result,
+            repository_audit_result,
+        )
+    )
     status, status_class, status_icon = _compute_report_status(completed, has_errors)
 
     jinja_context: dict[str, Any] = {

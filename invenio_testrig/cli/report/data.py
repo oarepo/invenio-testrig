@@ -113,8 +113,10 @@ def _load_repository_level_artifact(
 ) -> ReportPackageData:
     """Load the status of a repository-level run (tests, e2e, audit) from ``artifacts/<subdir>``.
 
-    Both variants are ``pending`` while the directory does not exist, ``skipped``
-    when it exists without the variant's status file.
+    Both variants are ``pending`` while the directory does not exist. When it exists,
+    a variant without a status file is ``skipped``, unless the run crashed before saving
+    the status (it left other files, or there is no status file at all): then it is
+    ``failed``. Intentionally skipped runs save a ``skipped`` status.
     """
     run_dir = artefacts_path / subdir
     repo_info = config.user.seed_repository.as_tested_package_info()
@@ -131,11 +133,17 @@ def _load_repository_level_artifact(
         return data
 
     # The directory is present, thus the run is not pending
-    data.patched.status = "skipped"
-    data.original.status = "skipped"
+    status_files = list(run_dir.glob("*_status.json"))
+    for variant, execution in (("patched", data.patched), ("original", data.original)):
+        crashed = any(run_dir.glob(f"{variant}_*"))
+        execution.status = "failed" if crashed else "skipped"
+    if not status_files:
+        progress.warning(f"No status file in {run_dir}, the run crashed")
+        if data.original.status != "failed":
+            data.patched.status = "failed"
 
     # Now overwrite with actual status if status files are present
-    for status_file in run_dir.glob("*_status.json"):
+    for status_file in status_files:
         loaded_status = load_execution_status(status_file)
         match status_file.stem:
             case "patched_status":
