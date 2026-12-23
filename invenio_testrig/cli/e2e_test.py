@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import IO
 
 import click
 import psutil
@@ -205,12 +206,11 @@ def cmd_repo_test(
             # 8: the server (Granian, Celery worker and beat, Mailpit for the emails);
             # it sets the test-only settings (rate limit off, ...) itself
             server_log_fh = open(server_log_file, "w")
-            runner_handle = subprocess.Popen(
+            runner_handle = start_server(
                 ["pnpm", "exec", "invenio-e2e-run-server"],
                 cwd=e2e_path,
                 env=python_api.prepare_venv_environment(test_repository_path),
-                stdout=server_log_fh,
-                stderr=server_log_fh,
+                log=server_log_fh,
             )
             wait_for_server(runner_handle, progress)
 
@@ -239,21 +239,7 @@ def cmd_repo_test(
 
     finally:
         if runner_handle is not None:
-            try:
-                proc = psutil.Process(runner_handle.pid)
-                children = proc.children(recursive=True)
-            except psutil.NoSuchProcess:
-                children = []
-
-            runner_handle.terminate()
-            for child in children:
-                try:
-                    child.terminate()
-                except psutil.NoSuchProcess:
-                    pass
-
-            runner_handle.wait()
-            psutil.wait_procs(children, timeout=10)
+            stop_server(runner_handle)
 
         if server_log_fh is not None:
             server_log_fh.close()
@@ -281,6 +267,38 @@ pnpm exec playwright test "$@"
 """Runs Playwright with the repository's e2e/env.sh settings (e.g. RECORDS_API_PATH)."""
 
 SERVER_URL = "https://127.0.0.1:5000/"
+
+
+def start_server(
+    command: list[str], cwd: Path, env: dict[str, str], log: IO[str]
+) -> subprocess.Popen:
+    """Start the server in its own session (and thus its own process group).
+
+    ``invenio-e2e-run-server`` stops its workers with ``kill 0``, which signals the
+    whole process group. In a shared group that would also kill the testrig and, on
+    GitHub, the runner: the job is cancelled and its results are never uploaded.
+    """
+    return subprocess.Popen(
+        command, cwd=cwd, env=env, stdout=log, stderr=log, start_new_session=True
+    )
+
+
+def stop_server(handle: subprocess.Popen) -> None:
+    """Terminate the server with all its child processes and wait for them."""
+    try:
+        children = psutil.Process(handle.pid).children(recursive=True)
+    except psutil.NoSuchProcess:
+        children = []
+
+    handle.terminate()
+    for child in children:
+        try:
+            child.terminate()
+        except psutil.NoSuchProcess:
+            pass
+
+    handle.wait()
+    psutil.wait_procs(children, timeout=10)
 
 
 def wait_for_server(
